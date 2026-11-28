@@ -28,6 +28,7 @@ import threading
 import traceback
 import pynvml
 import datetime
+from urllib.parse import urlsplit
 from huggingface_hub import hf_hub_download, snapshot_download
 
 _PROMPTS = { "cat": "Draw a picture of a cute cat using SVG" }
@@ -36,14 +37,49 @@ def run_tests(args):
     with open(args.testfile, "r") as f:
         tests = yaml.safe_load(f)
         mysterious_bullshit = tests.get("mysterious_bullshit", 0.0)
-        for test in tests["tests"]:
-            if not args.tests or re.search(args.tests, test["model"]):
-                model = f"{test['model']}@{test['revision']}"
-                try:
-                    run_test(args, test, mysterious_bullshit)
-                except Exception as e:
-                    print(f"*** TEST FAILED: {e} ***")
-                    traceback.print_exc()
+        for model in tests["models"]:
+            base_model = model["model"]
+            for test in model["tests"]:
+                test["base_model"] = base_model
+                matchname = test["model"]
+                if "suffix" in test:
+                    matchname += f"@{test['suffix']}"
+                if not args.tests or re.search(args.tests, matchname):
+                    try:
+                        type = test.get("type", "local")
+                        if type == "local":
+                            run_test(args, test, mysterious_bullshit)
+                        elif type == "openai":
+                            run_openai_test(args, test)
+                    except Exception as e:
+                        print(f"*** TEST FAILED: {e} ***")
+                        traceback.print_exc()
+
+def run_openai_test(args, test):
+    url = test['url']
+    provider = urlsplit(url).netloc
+    prov_model = test['model']
+    base_model = test["base_model"].split("/")[-1]
+    tag = f"{provider}-{prov_model.replace('/', '-')}"
+    if "suffix" in test:
+        tag += f"_{test['suffix']}"
+    results_dir = f'results/{base_model}/{tag}'
+    done = os.path.isfile(f'{results_dir}/done')
+    if not done:
+        info = { "devname": provider,
+                "url": url,
+                "prompts": test.get("prompts", _PROMPTS),
+                "config": test,
+                "tag": tag }
+        os.makedirs(results_dir, exist_ok=True)
+        if args.cat:
+            for cat_name,prompt in info["prompts"].items():
+                print(f"*** GENERATING {cat_name} SVG ***")
+                run_cat(args, cat_name, prompt, results_dir, info)
+        with open(f"{results_dir}/test.json", "w") as f:
+            json.dump(info, f)
+    with open(f"{results_dir}/done", "w") as f:
+        f.close()
 
 def run_test(args, test, mysterious_bullshit):
     # get GPU info, count and target utilization
@@ -67,7 +103,7 @@ def run_test(args, test, mysterious_bullshit):
     total_vram -= mysterious_bullshit / 1024
     utilization = vram / total_vram
 
-    base_model = test["model"].split("/")[-1]
+    base_model = test["base_model"].split("/")[-1]
     tag = f'{test["revision"]}_{devname.replace(' ', '-')}x{num_gpus}_{vram}G'
     if "suffix" in test:
         tag += f"_{test['suffix']}"
@@ -169,11 +205,15 @@ def run_test(args, test, mysterious_bullshit):
 def run_cat(args, cat_name, prompt, results_dir, info):
     cat_file = f'{results_dir}/{cat_name}.svg'
     if not os.path.isfile(cat_file):
+        url = info.get("url", f"http://localhost:{args.port}/v1")
+        config = info['config']
         with open(f"{cat_file}.log", "w") as cat:
             res = subprocess.run(["vllm", "chat",
+                                "--model-name", config['model'],
                                 "--stats",
-                                "--url", f"http://localhost:{args.port}/v1",
-                                "-q", prompt],
+                                "--url", url,
+                                "-q", prompt] +
+                                ([ "--api-key", os.environ[config['api_key_env']]] if 'api_key_env' in config else []),
                                 stdout=cat)
             if res.returncode == 0:
                 cat_data = res.stdout
@@ -333,27 +373,31 @@ def build_results(args, model, testdir):
     results_svg = []
     with open(f'{testdir}/test.json', "r") as f:
         info = json.load(f)
-        vllm = parse_log(f'{testdir}/serve.log', info)
+        vllm = None
+        vllm_file = f'{testdir}/serve.log'
+        if os.path.isfile(vllm_file):
+            vllm = parse_log(vllm_file, info)
 
-        for seqs in info['config'].get('seqs', [1,4]):
-            res = { "vllm": vllm, "test": info, "seqs": seqs }
-            res_sharegpt = {}
-            results_file = f'{testdir}/bench_S{seqs}_sharegpt.json'
-            with open(results_file, 'r') as f:
-                j = json.load(f)
-                res['sharegpt'] = parse_results(j, seqs)
-            res_random = {}
-            results_file = f'{testdir}/bench_S{seqs}_random.json'
-            with open(results_file, 'r') as f:
-                j = json.load(f)
-                res['random'] = parse_results(j, seqs)
-            res_long = None
-            long_file = f'{testdir}/bench_S{seqs}_long.json'
-            if os.path.isfile(long_file):
-                with open(long_file, 'r') as f:
+        if info['config'].get('type') != 'openai':
+            for seqs in info['config'].get('seqs', [1,4]):
+                res = { "vllm": vllm, "test": info, "seqs": seqs }
+                res_sharegpt = {}
+                results_file = f'{testdir}/bench_S{seqs}_sharegpt.json'
+                with open(results_file, 'r') as f:
                     j = json.load(f)
-                    res['long'] = parse_results(j, seqs)
-            results.append(res)
+                    res['sharegpt'] = parse_results(j, seqs)
+                res_random = {}
+                results_file = f'{testdir}/bench_S{seqs}_random.json'
+                with open(results_file, 'r') as f:
+                    j = json.load(f)
+                    res['random'] = parse_results(j, seqs)
+                res_long = None
+                long_file = f'{testdir}/bench_S{seqs}_long.json'
+                if os.path.isfile(long_file):
+                    with open(long_file, 'r') as f:
+                        j = json.load(f)
+                        res['long'] = parse_results(j, seqs)
+                results.append(res)
 
         svgs = info.get('prompts', {"cat": "Draw a picture of a cute cat using SVG"} )
         for svg_name, svg_prompt in svgs.items():
@@ -377,6 +421,8 @@ def build_results(args, model, testdir):
     return (results, results_svg)
 
 def format_test_type(info):
+    if info['config'].get('type') == 'openai':
+        return info['config']['model']
     res_name = info['config']['revision']
     if 'suffix' in info['config']:
         res_name = f"{res_name} {subnote(info['config']['suffix'])}"
@@ -384,7 +430,7 @@ def format_test_type(info):
 
 def format_device_name(info):
     devname = info["devname"]
-    if info['num_gpus'] > 1:
+    if "num_gpus" in info and info['num_gpus'] > 1:
         devname += f' x{info["num_gpus"]}'
     devname = devname.replace("NVIDIA ", "")
     devname = devname.replace("GeForce ", "")
@@ -495,9 +541,13 @@ def generate_result_md(args, model, tests):
         for svg in svgs:
             devname = format_device_name(svg['info'])
             res_name = format_test_type(svg['info'])
+            if svg['info']['config'].get('type') == 'openai':
+                via = f"via {devname}"
+            else:
+                via = f"on a {devname}"
 
             res_str += f"""
-The following {svg['name']} was produced by `{model}` at `{res_name}` on a {devname} in {svg['seconds']} seconds, using {svg['tokens']} tokens (including thoughts, if any)
+The following {svg['name']} was produced by `{model}` at {res_name} {via} in {svg['seconds']} seconds, using {svg['tokens']} tokens (including thoughts, if any)
 
 <img src="{svg['file']}" alt="{svg['prompt']}">
 """
@@ -505,23 +555,19 @@ The following {svg['name']} was produced by `{model}` at `{res_name}` on a {devn
 
 def display_results(args):
     done = {}
-    for dir in sorted(glob.glob("results/*/*")):
-        if os.path.isdir(dir):
-            donefile=f"{dir}/done"
-            if os.path.isfile(donefile):
-                try:
-                    testdir = os.path.dirname(donefile)
-                    with open(f'{testdir}/test.json', "r") as f:
-                        info = json.load(f)
-                        base_model = info["config"]["model"].split("/")[-1]
-                        if base_model not in done:
-                            done[base_model] = []
-                        done[base_model].append(testdir)
-                except Exception as e:
-                    print(e)
-                    traceback.print_exc()
-            else:
-                print(f"SKIPPING INCOMPLETE {dir}")
+    for donefile in sorted(glob.glob("results/*/*/done")):
+        testdir = os.path.dirname(donefile)
+        modeldir = os.path.dirname(testdir)
+        base_model = os.path.basename(modeldir)
+        try:
+            with open(f'{testdir}/test.json', "r") as f:
+                info = json.load(f)
+                if base_model not in done:
+                    done[base_model] = []
+                done[base_model].append(testdir)
+        except Exception as e:
+            print(e)
+            traceback.print_exc()
 
     for model,tests in done.items():
         print(f"PROCESSING MODEL {model}")

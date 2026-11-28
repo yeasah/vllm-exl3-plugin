@@ -1,0 +1,49 @@
+models:
+- model: google/gemma-4-26B-A4B-it
+  tests:
+  - type: "openai"
+    url: "https://openrouter.ai/api/v1"
+    model: "google/gemma-4-26b-a4b-it"
+    api_key_env: OPENROUTER_API_KEY
+- model: Qwen/Qwen3.6-35B-A3B
+  tests:
+  - type: "openai"
+    url: "https://openrouter.ai/api/v1"
+    model: "qwen/qwen3.6-35b-a3b"
+    api_key_env: OPENROUTER_API_KEY
+- model: Qwen/Qwen3.8-Flash-Next
+  tests:
+  - type: "openai"
+    url: "https://openrouter.ai/api/v1"
+    model: "qwen/qwen3.8-flash"
+    api_key_env: OPENROUTER_API_KEY
+- model: LiquidAI/LFM3-1.7B
+  tests:
+  - type: "openai"
+    url: "https://openrouter.ai/api/v1"
+    model: "liquid/lfm-3-1.7b"
+    api_key_env: OPENROUTER_API_KEY
+- model: Qwen/Qwen3.5-9B
+  tests:
+  - type: "openai"
+    url: "https://openrouter.ai/api/v1"
+    model: "qwen/qwen3.5-9b"
+    api_key_env: OPENROUTER_API_KEY
+- model: Qwen/Qwen3.8-27B
+  tests:
+  - type: "openai"
+    url: "https://openrouter.ai/api/v1"
+    model: "qwen/qwen3.8-27b"
+    api_key_env: OPENROUTER_API_KEY
+- model: meta-models/Muse-Glimmer-30B
+  tests:
+  - type: "openai"
+    url: "https://openrouter.ai/api/v1"
+    model: "meta/muse-glimmer-30b"
+    api_key_env: OPENROUTER_API_KEY
+- model: google/gemma-4-31B-it
+  tests:
+  - type: "openai"
+    url: "https://openrouter.ai/api/v1"
+    model: "google/gemma-4-31b-it"
+    api_key_env: OPENROUTER_API_KEY
