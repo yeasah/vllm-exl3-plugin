@@ -269,7 +269,10 @@ def parse_log(logfile, test):
                 info['vllm_args'] = m.group(1)
             m = re.search(r" Available RAM: ([0-9.]+) GiB", logline)
             if m and 'max_host_ram' not in info:
-                info['max_host_ram'] = float(m.group(1)) - 3
+                avail_host_ram = float(m.group(1)) - 3
+                info['max_host_ram'] = avail_host_ram
+                if avail_host_ram < test['config'].get("host_ram", 0):
+                    raise Exception(f"{info['tag']}: VLLM FOUND INSUFFICIENT HOST RAM {avail_host_ram:.1f} / {desired_host_ram:.1f} GiB")
             m = re.search(r"expert placement: VRAM ([0-9.]+) GiB \(([0-9.]+)%\), host RAM ([0-9.]+) GiB \(([0-9.]+)%\) in ([0-9.]+) GiB pinned \(([0-9.]+) GiB of spare rows to swap through, ([0-9.]+) GiB idle\), disk ([0-9.]+) GiB \(([0-9.]+)%\)", logline)
             if m:
                 if 'expert_vram' not in info:
@@ -287,19 +290,13 @@ def parse_log(logfile, test):
                 info['expert_host_pct'] += float(m.group(4)) / test['num_gpus']
                 info['expert_disk'] += float(m.group(8))
                 info['expert_disk_pct'] += float(m.group(9)) / test['num_gpus']
-            m = re.search(r"max_seq_len=([0-9]+)", logline)
-            if m and 'max_model_len' not in info:
-                # the engine's final length; with --max-model-len auto vLLM re-fits it after warmup, so the last wins
-                info['max_model_len'] = int(m.group(1))
-            m = re.search(r"Auto-fit max_model_len: using max_model_len=([0-9]+)", logline)
-            if m:
-                info['max_model_len'] = int(m.group(1))
             m = re.search(r"Extended KV cache to [0-9]+ blocks \(([0-9.]+) GiB\)", logline)
             if m:
                 info['kv_cache_gb'] = float(m.group(1))
-            m = re.search(r"GPU KV cache size: ([0-9,]+) tokens", logline)
+            m = re.search(r"GPU KV cache size: ([0-9,]+) tokens, Maximum concurrency for ([0-9,]+) tokens", logline)
             if m:
                 info['kv_cache'] = int(m.group(1).replace(',' , ''))
+                info['max_model_len'] = int(m.group(2).replace(',' , ''))
             m = re.search(r"on host: ([0-9.]+) GiB pinned", logline)
             if m:
                 # technically could be blockq too
@@ -331,81 +328,32 @@ def parse_log(logfile, test):
                 info['vram_target'] += float(m.group(3))
     return info
 
-def format_notes(test, res_random, res_sharegpt):
-    #date = res_sharegpt['date'].strftime("%-m/%-d/%y %-H:%M")
-    date = res_sharegpt['date'].strftime("%-m/%-d/%y")
-    out_len = res_sharegpt['raw']['total_output_tokens'] / res_sharegpt['raw']['completed']
-    return f"{res_sharegpt['raw']['num_prompts']} x {out_len:.0f} ({date})"
-
-def build_results(args, model, testdir, results):
+def build_results(args, model, testdir):
+    results = []
+    results_svg = []
     with open(f'{testdir}/test.json', "r") as f:
         info = json.load(f)
         vllm = parse_log(f'{testdir}/serve.log', info)
-        desired_host_ram = info['config'].get("host_ram", 0)
-        avail_host_ram = vllm.get('max_host_ram', 0)
-        if avail_host_ram < desired_host_ram:
-            raise Exception(f"{info['tag']}: VLLM FOUND INSUFFICIENT HOST RAM {avail_host_ram:.1f} / {desired_host_ram:.1f} GiB")
-        devname = info['devname']
-        if info['num_gpus'] > 1:
-            devname += f' x{info["num_gpus"]}'
-        devname = devname.replace("NVIDIA ", "")
-        devname = devname.replace("GeForce ", "")
-
-        spec = None
-        if "speculative_config" in info["config"].get("vllm_args", {}):
-            spec = info["config"]["vllm_args"]["speculative_config"].get("num_speculative_tokens", 0)
-
-        res_type = "normal"
-        if "expert_vram" in vllm:
-            if spec:
-                res_type = "disk_spec"
-            else:
-                res_type = "disk"
-        elif spec:
-            res_type = "spec"
 
         for seqs in info['config'].get('seqs', [1,4]):
+            res = { "vllm": vllm, "test": info, "seqs": seqs }
             res_sharegpt = {}
             results_file = f'{testdir}/bench_S{seqs}_sharegpt.json'
             with open(results_file, 'r') as f:
                 j = json.load(f)
-                res_sharegpt = parse_results(j, seqs)
+                res['sharegpt'] = parse_results(j, seqs)
             res_random = {}
             results_file = f'{testdir}/bench_S{seqs}_random.json'
             with open(results_file, 'r') as f:
                 j = json.load(f)
-                res_random = parse_results(j, seqs)
-            long_note = ""
+                res['random'] = parse_results(j, seqs)
+            res_long = None
             long_file = f'{testdir}/bench_S{seqs}_long.json'
             if os.path.isfile(long_file):
                 with open(long_file, 'r') as f:
                     j = json.load(f)
-                    res_long = parse_results(j, seqs)
-                    long_frac = res_long['gen_tps'] / res_sharegpt['gen_tps']
-                    long_note = f" ({long_frac*100:.0f}% at {res_long['raw']['total_input_tokens'] / 1000:.0f}K)"
-
-            host_ram = vllm.get("dense_offload", 0) + vllm.get("exl3_offload", 0)
-            res_name = info['config']['revision']
-            if 'suffix' in info['config']:
-                res_name = f"{res_name} ({info['config']['suffix']})"
-            vals = [ devname, res_name ]
-            if res_type == "disk" or res_type == "disk_spec":
-                vals += [ f"{vllm.get('vram_used'):.1f} GiB ({vllm['expert_vram_pct']:.1f}%)",
-                        f"{host_ram - vllm['expert_host_idle']:.1f} GiB ({vllm['expert_host_pct']:.1f}%)",
-                        f"{vllm['expert_disk']:.1f} GiB ({vllm['expert_disk_pct']:.1f}%)" ]
-            else:
-                vals += [ f"{vllm.get('vram_used'):.1f} GiB",
-                        f"{host_ram:.1f} GiB" ]
-            vals += [ f"{vllm['kv_cache'] / 1024:.0f}K ({vllm['kv_cache_gb']:.1f} GiB {info['config']['vllm_args']['kv_cache_dtype']})",
-                    f"{seqs}",
-                    f"{res_random['prefill_tps']:.0f} t/s",
-                    f"{res_sharegpt['gen_tps']:.0f} t/s{long_note}" ]
-
-            if res_type == "spec" or res_type == "disk_spec":
-                vals.append(f"{spec} tok ({res_sharegpt['accept']:.1f}%)")
-            if args.results_notes:
-                vals.append(format_notes(info, res_random, res_sharegpt))
-            results[res_type].append(vals)
+                    res['long'] = parse_results(j, seqs)
+            results.append(res)
 
         svgs = info.get('prompts', {"cat": "Draw a picture of a cute cat using SVG"} )
         for svg_name, svg_prompt in svgs.items():
@@ -418,48 +366,119 @@ def build_results(args, model, testdir, results):
                         if m:
                             tokens = m.group(1)
                             seconds = m.group(2)
-                            results["svgs"].append(f"""
-The following {svg_name} was produced by `{info['config']['model']}` at `{info['config']['revision']}` on a {devname} in {seconds} seconds, using {tokens} tokens (including thoughts, if any)
+                            res = { "file": f"{catdir}/{svg_name}.svg",
+                                   "info": info,
+                                   "name": svg_name,
+                                   "prompt": svg_prompt,
+                                   "tokens": m.group(1),
+                                   "seconds": m.group(2) }
+                            results_svg.append(res)
 
-<img src="{catdir}/{svg_name}.svg" alt="{svg_prompt}">
-""")
+    return (results, results_svg)
 
-def display_result(args, model, tests):
+def format_test_type(info):
+    res_name = info['config']['revision']
+    if 'suffix' in info['config']:
+        res_name = f"{res_name} {subnote(info['config']['suffix'])}"
+    return res_name
 
-    results = { "normal": [],
-                "disk": [],
-                "spec": [],
-                "disk_spec": [],
-                "svgs": [] }
+def format_device_name(info):
+    devname = info["devname"]
+    if info['num_gpus'] > 1:
+        devname += f' x{info["num_gpus"]}'
+    devname = devname.replace("NVIDIA ", "")
+    devname = devname.replace("GeForce ", "")
+    return devname
+
+def format_notes(test, res_random, res_sharegpt):
+    #date = res_sharegpt['date'].strftime("%-m/%-d/%y %-H:%M")
+    date = res_sharegpt['date'].strftime("%-m/%-d/%y")
+    out_len = res_sharegpt['raw']['total_output_tokens'] / res_sharegpt['raw']['completed']
+    return f"{res_sharegpt['raw']['num_prompts']} x {out_len:.0f} ({date})"
+
+def subnote(str):
+    return f"<small>*({str})*</small>" if str else ""
+
+def generate_result_md(args, model, tests):
+    results = []
+    svgs = []
     res_str = f"## Benchmarks for {model}\n"
     for testdir in tests:
         try:
-            build_results(args, model, testdir, results)
+            res, svg = build_results(args, model, testdir)
+            results += res
+            svgs += svg
         except Exception as e:
             print(f"SKIPPING TEST {testdir}: {e}")
-    for res_type, res_list in results.items():
-        if res_list and res_type != "svgs":
-            res_str += "\n"
-            if res_type == "disk" or res_type == "disk_spec":
-                hdr = [ "Platform", "Type", "VRAM", "Host RAM", "Host Disk", "KV", "Req.", "Prefill", "Output" ]
-            else:
-                hdr = [ "Platform", "Type", "VRAM", "Host RAM", "KV", "Req.", "Prefill", "Output" ]
-            if res_type == "disk_spec" or res_type == "spec":
-                hdr += [ "Draft" ]
-            if args.results_notes:
-                hdr += [ "Notes" ]
-            res_str += "|" + "|".join(hdr) + "|\n"
-            res_str += ("|---" * len(hdr)) + "|\n"
-            for res in res_list:                            
-                res_str += "|" + "|".join(res) + "|\n"
+
+    include_spec = any("speculative_config" in res["test"]["config"].get("vllm_args", {}) for res in results)
+    include_disk = any("expert_disk_pct" in res["vllm"] for res in results)
+
+    res_str = f"## Benchmarks for {model}\n\n"
+
+    hdr = [ "Platform", "Type", "VRAM", "Host RAM" ]
+    hdr += [ "Host Disk" ] if include_disk else []
+    hdr += [ "KV", "Req.", "Prefill", "Output" ]
+    hdr += [ "Draft" ] if include_spec else []
+    hdr += [ "Notes" ] if args.results_notes else []
+    res_str += "|" + "|".join(hdr) + "|\n"
+    res_str += ("|---" * len(hdr)) + "|\n"
+
+    for res in results:
+        info = res['test']
+        vllm = res['vllm']
+        devname = format_device_name(info)
+        res_name = format_test_type(info)
+
+        vllm_args = res["test"]["config"].get("vllm_args", {})
+        has_spec = "speculative_config" in vllm_args
+        has_disk = "expert_disk_pct" in vllm
+        res_list = [ devname, res_name ] 
+
+        vram_used = f"{vllm.get('vram_used'):.1f} GiB"
+        host_ram = vllm.get("dense_offload", 0) + vllm.get("exl3_offload", 0)
+        if has_disk:
+            vram_res = f"{vllm['expert_vram_pct']:.1f}%"
+            host_res = f"{vllm['expert_host_pct']:.1f}%"
+            disk_res = f"{vllm['expert_disk_pct']:.1f}%"
+            res_list += [ f"{vram_used} {subnote(vram_res)}",
+                        f"{host_ram - vllm['expert_host_idle']:.1f} GiB {subnote(host_res)}",
+                        f"{vllm['expert_disk']:.1f} GiB {subnote(disk_res)}" ]
+        else:
+            res_list += [ vram_used,
+                        f"{host_ram:.1f} GiB" ]
+            if include_disk:
+                res_list += [ "-" ]
+
+        kv_info = f"{vllm['kv_cache_gb']:.1f} GiB {info['config']['vllm_args']['kv_cache_dtype']}"
+        long_note = None
+        if "long" in res:
+            long_frac = res['long']['gen_tps'] / res['sharegpt']['gen_tps']
+            long_total = res['long']['raw']['total_input_tokens']
+            long_note = f"{long_frac*100:.0f}% at {long_total / 1000:.0f}K"
+        res_list += [ f"{vllm['kv_cache'] / 1024:.0f}K {subnote(kv_info)}",
+                    f"{res['seqs']}",
+                    f"{res['random']['prefill_tps']:.0f} t/s",
+                    f"{res['sharegpt']['gen_tps']:.0f} t/s {subnote(long_note)}" ]
+
+        if has_spec:
+            spec = info["config"]["vllm_args"]["speculative_config"].get("num_speculative_tokens", 0)
+            res_list.append(f"{spec} tok ({res['sharegpt']['accept']:.1f}%)")
+        elif include_spec:
+            res_list.append("-")
+        if args.results_notes:
+            res_list.append(format_notes(info, res['random'], res['sharegpt']))
+        res_str += "|" + "|".join(res_list) + "|\n"
 
     res_str += """
+<small>
+
 - **Platform**: The GPU(s) that generated the benchmark.
 - **Type**: The configuration type: quantization, etc.
 - **VRAM**: Total VRAM used per vLLM's accounting. For MoEs, the share of experts resident in VRAM is shown in percent.
 - **Host RAM**: Total host RAM used for offload. For MoEs, the share of experts resident in host RAM is shown in percent.
 - **Host Disk**: For MoEs which serve some experts from disk, the size and percent of this amount.
-- **KV**: KV size in tokens as served, the data type, and the total VRAM used.
+- **KV**: KV size in tokens as served, the data type, and the total VRAM used. Gives maximum context, or resident concurrency when above model max.
 - **Req**: Number of concurrent requests.
 - **Prefill**: The average prefill rate for each request, not including concurrency.
 - **Output**: The total output rate, including concurrency. Output rate at longer context is shown as a percent.
@@ -469,10 +488,19 @@ def display_result(args, model, tests):
     if args.results_notes:
         res_str += "**Notes**: n x m -> n is the number of prompts used to measure output rate, m is the average output length in tokens.\n"
 
-    if results["svgs"]:
+    res_str += "\n</small>\n"
+
+    if svgs:
         res_str += "\n## SVGs\n"
-        for svg in results["svgs"]:
-            res_str += svg
+        for svg in svgs:
+            devname = format_device_name(svg['info'])
+            res_name = format_test_type(svg['info'])
+
+            res_str += f"""
+The following {svg['name']} was produced by `{model}` at `{res_name}` on a {devname} in {svg['seconds']} seconds, using {svg['tokens']} tokens (including thoughts, if any)
+
+<img src="{svg['file']}" alt="{svg['prompt']}">
+"""
     return res_str
 
 def display_results(args):
@@ -499,9 +527,10 @@ def display_results(args):
         print(f"PROCESSING MODEL {model}")
         try:
             with open(f'results/{model}/results.md', "w") as out:
-                out.write(display_result(args, model, tests))        
+                out.write(generate_result_md(args, model, tests))        
         except Exception as e:
-            print("SKIPPING MODEL {model}: {e}")
+            print(f"SKIPPING MODEL {model}: {e}")
+            traceback.print_exc()
         
 def random_output_len(args, results_dir, results_file, seqs):
     """The random run's mean output length. Under concurrency, a request's TTFT depends on how many other prompts are
@@ -629,6 +658,14 @@ def run_bench(args, results_dir, model_path, seqs, info):
                                     text=True)
                 if res.returncode != 0:
                     raise Exception(f"vllm bench {bench} returned {res.returncode}")
+                outfile = f"{results_file}_{bench}.json"
+
+        if not os.path.isfile(outfile):
+            raise Exception(f"vllm bench {bench} created no output")
+        with open(outfile, "r") as f:
+            j = json.load(f)
+            if j['failed'] > 0:
+                raise Exception(f"vllm bench {bench} had failed requests")
 
 def main():
     pynvml.nvmlInit()
