@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="320" viewBox="0 0 420 320">
+  <rect width="420" height="320" fill="#fffdf7"/>
+
+  <!-- Shadow -->
+  <ellipse cx="185" cy="264" rx="68" ry="12" fill="#eee6df"/>
+
+  <!-- Tail -->
+  <path d="M158 230 C85 260 50 205 102 170 C130 146 142 180 160 196"
+        fill="none" stroke="#ef9a6e" stroke-width="18" stroke-linecap="round"/>
+  <circle cx="102" cy="170" r="12" fill="#ef9a6e"/>
+
+  <!-- Body -->
+  <ellipse cx="185" cy="218" rx="50" ry="42" fill="#f6b18b"/>
+  <ellipse cx="185" cy="230" rx="33" ry="26" fill="#fffdf6" opacity="0.8"/>
+
+  <!-- Front paws -->
+  <ellipse cx="158" cy="248" rx="19" ry="13" fill="#fffdf6"/>
+  <ellipse cx="212" cy="248" rx="19" ry="13" fill="#fffdf6"/>
+  <ellipse cx="158" cy="253" rx="9" ry="6" fill="#ffd6e6"/>
+  <ellipse cx="212" cy="253" rx="9" ry="6" fill="#ffd6e6"/>
+
+  <!-- Ears -->
+  <polygon points="146,122 156,90 176,116" fill="#f6b18b"/>
+  <polygon points="194,116 214,90 224,122" fill="#f6b18b"/>
+
+  <!-- Head -->
+  <circle cx="185" cy="147" r="50" fill="#f6b18b"/>
+
+  <!-- Inner ears -->
+  <polygon points="152,120 158,101 172,114" fill="#ffd7e8"/>
+  <polygon points="198,114 212,101 218,120" fill="#ffd7e8"/>
+
+  <!-- Collar -->
+  <path d="M162 186 Q185 206 208 186"
+        fill="none" stroke="#ff7fa8" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="185" cy="204" r="7" fill="#fff2b0" stroke="#c5a04a" stroke-width="2"/>
+
+  <!-- Blush -->
+  <ellipse cx="172" cy="169" rx="11" ry="6" fill="#ff9db4" opacity="0.7"/>
+  <ellipse cx="198" cy="169" rx="11" ry="6" fill="#ff9db4" opacity="0.7"/>
+
+  <!-- Eyes -->
+  <path d="M166 140 Q175 133 184 140"
+        fill="none" stroke="#2b4d68" stroke-width="3" stroke-linecap="round"/>
+  <path d="M186 140 Q195 133 204 140"
+        fill="none" stroke="#2b4d68" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Nose -->
+  <path d="M185 160 L181 168 L189 168 Z" fill="#ff7c96"/>
+
+  <!-- Mouth -->
+  <path d="M185 168 L185 178"
+        fill="none" stroke="#2b4d68" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M185 178 Q176 187 167 181"
+        fill="none" stroke="#2b4d68" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M185 178 Q194 187 203 181"
+        fill="none" stroke="#2b4d68" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Whiskers -->
+  <path d="M155 166 L128 160"
+        fill="none" stroke="#756253" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+  <path d="M155 174 L129 183"
+        fill="none" stroke="#756253" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+  <path d="M215 166 L242 160"
+        fill="none" stroke="#756253" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+  <path d="M215 174 L241 183"
+        fill="none" stroke="#756253" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+</svg>

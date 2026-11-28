@@ -28,13 +28,6 @@ kv_cache_dtype: nvfp4
 language_model_only: yes
 ```
 
-|Platform|VRAM|Host RAM|KV|Concurrent Req.|Mean Prefill|Mean Output|
-|---|---|---|---|---|---|---|
-|RTX 5060 Ti|15.1 GiB|0.7 GiB|946K|1|944 t/s|29 t/s|
-|RTX 5060 Ti|15.1 GiB|0.7 GiB|946K|4|2703 t/s|78 t/s|
-|RTX 5070 Ti|15.0 GiB|0.7 GiB|760K|1|1696 t/s|50 t/s|
-|RTX 5070 Ti|15.0 GiB|0.7 GiB|760K|4|5215 t/s|130 t/s|
-
 ## 24GiB+
 
 Offloaded vision, 4bpw.
@@ -54,8 +47,36 @@ mm_processor_cache_gb: 1
 #speculative-config '{"method": "dflash", "model": "turboderp/Muse-Glimmer-30B-assistant-exl3", "revision": "4.00bpw", "num_speculative_tokens": 15}'
 ```
 
-## Cat!
+## Benchmarks for Muse-Glimmer-30B
 
-The following cat was produced by `yeasah/Muse-Glimmer-30B-exl3` at `3.00bpw-H5` on a RTX 5060 Ti in 40.07 seconds, using 1168 tokens (including thoughts, if any)
+|Platform|Type|VRAM|Host RAM|KV|Req.|Prefill|Output|
+|---|---|---|---|---|---|---|---|
+|RTX 5060 Ti|3.00bpw-H5|15.6 GiB|0.7 GiB|971K <small>*(4.0 GiB nvfp4)*</small>|1|1572 t/s|29 t/s <small>*(98% at 65K)*</small>|
+|RTX 5060 Ti|3.00bpw-H5|15.6 GiB|0.7 GiB|971K <small>*(4.0 GiB nvfp4)*</small>|4|1398 t/s|87 t/s |
+|RTX 5070 Ti|3.00bpw-H5|15.6 GiB|0.7 GiB|940K <small>*(3.8 GiB nvfp4)*</small>|1|3057 t/s|49 t/s <small>*(98% at 65K)*</small>|
+|RTX 5070 Ti|3.00bpw-H5|15.6 GiB|0.7 GiB|940K <small>*(3.8 GiB nvfp4)*</small>|4|2724 t/s|146 t/s |
 
-<img src="cats/Muse-Glimmer-30B.svg" alt="meow">
+<small>
+
+- **Platform**: The GPU(s) that generated the benchmark.
+- **Type**: The configuration type: quantization, etc.
+- **VRAM**: Total VRAM used per vLLM's accounting. For MoEs, the share of experts resident in VRAM is shown in percent.
+- **Host RAM**: Total host RAM used for offload. For MoEs, the share of experts resident in host RAM is shown in percent.
+- **Host Disk**: For MoEs which serve some experts from disk, the size and percent of this amount.
+- **KV**: KV size in tokens as served, the data type, and the total VRAM used. Gives maximum context, or resident concurrency when above model max.
+- **Req**: Number of concurrent requests.
+- **Prefill**: The average prefill rate for each request, not including concurrency.
+- **Output**: The total output rate, including concurrency. Output rate at longer context is shown as a percent.
+- **Draft**: Details of draft model configuration and measured acceptance rate.
+
+</small>
+
+## SVGs
+
+The following cat was produced by `Muse-Glimmer-30B` at 3.00bpw-H5 on a RTX 5060 Ti in 63.54 seconds, using 1855 tokens (including thoughts, if any)
+
+<img src="svgs/Muse-Glimmer-30B-3.00bpw-H5_NVIDIA-GeForce-RTX-5060-Tix1_15.5G-cat.svg" alt="Draw a picture of a cute cat using SVG" width="25%">
+
+The following cat was produced by `Muse-Glimmer-30B` at meta/muse-glimmer-30b via openrouter.ai in 10.27 seconds, using 1136 tokens (including thoughts, if any)
+
+<img src="svgs/Muse-Glimmer-30B-openrouter.ai-meta-muse-glimmer-30b-cat.svg" alt="Draw a picture of a cute cat using SVG" width="25%">

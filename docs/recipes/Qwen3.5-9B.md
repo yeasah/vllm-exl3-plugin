@@ -30,17 +30,38 @@ mm_processor_cache_gb: 1
 #speculative_config: '{"method":"mtp","num_speculative_tokens":2,"revision":"4.00bpw"}'
 ```
 
-|Platform|VRAM|Host RAM|KV|Concurrent Req.|Mean Prefill|Mean Output|
-|---|---|---|---|---|---|---|
-|RTX 3060|10.1 GiB|0.5 GiB|548K|1|1722 t/s|49 t/s|
-|RTX 3060|10.1 GiB|0.5 GiB|548K|4|4607 t/s|140 t/s|
-|RTX 5060 Ti|15.1 GiB|0.5 GiB|1017K|1|3181 t/s|68 t/s|
-|RTX 5060 Ti|15.1 GiB|0.5 GiB|1017K|4|9013 t/s|201 t/s|
-|RTX 5070 Ti|15.1 GiB|0.5 GiB|1010K|1|6154 t/s|102 t/s|
-|RTX 5070 Ti|15.1 GiB|0.5 GiB|1010K|4|17223 t/s|315 t/s|
+## Benchmarks for Qwen3.5-9B
 
-## Cat!
+|Platform|Type|VRAM|Host RAM|KV|Req.|Prefill|Output|
+|---|---|---|---|---|---|---|---|
+|RTX 3060|4.00bpw|10.1 GiB|0.5 GiB|548K <small>*(5.0 GiB nvfp4)*</small>|1|2636 t/s|46 t/s <small>*(85% at 65K)*</small>|
+|RTX 3060|4.00bpw|10.1 GiB|0.5 GiB|548K <small>*(5.0 GiB nvfp4)*</small>|4|2225 t/s|169 t/s |
+|RTX 5060 Ti|4.00bpw|15.6 GiB|0.5 GiB|1026K <small>*(9.6 GiB nvfp4)*</small>|1|5081 t/s|68 t/s <small>*(91% at 65K)*</small>|
+|RTX 5060 Ti|4.00bpw|15.6 GiB|0.5 GiB|1026K <small>*(9.6 GiB nvfp4)*</small>|4|4413 t/s|252 t/s |
+|RTX 5070 Ti|4.00bpw|15.6 GiB|0.5 GiB|1013K <small>*(9.5 GiB nvfp4)*</small>|1|9700 t/s|105 t/s <small>*(92% at 65K)*</small>|
+|RTX 5070 Ti|4.00bpw|15.6 GiB|0.5 GiB|1013K <small>*(9.5 GiB nvfp4)*</small>|4|8394 t/s|396 t/s |
 
-The following cat was produced by `turboderp/Qwen3.5-9B-exl3` at `4.00bpw` on a RTX 5060 Ti in 23.29 seconds, using 1575 tokens (including thoughts, if any)
+<small>
 
-<img src="cats/Qwen3.5-9B.svg" alt="meow">
+- **Platform**: The GPU(s) that generated the benchmark.
+- **Type**: The configuration type: quantization, etc.
+- **VRAM**: Total VRAM used per vLLM's accounting. For MoEs, the share of experts resident in VRAM is shown in percent.
+- **Host RAM**: Total host RAM used for offload. For MoEs, the share of experts resident in host RAM is shown in percent.
+- **Host Disk**: For MoEs which serve some experts from disk, the size and percent of this amount.
+- **KV**: KV size in tokens as served, the data type, and the total VRAM used. Gives maximum context, or resident concurrency when above model max.
+- **Req**: Number of concurrent requests.
+- **Prefill**: The average prefill rate for each request, not including concurrency.
+- **Output**: The total output rate, including concurrency. Output rate at longer context is shown as a percent.
+- **Draft**: Details of draft model configuration and measured acceptance rate.
+
+</small>
+
+## SVGs
+
+The following cat was produced by `Qwen3.5-9B` at 4.00bpw on a RTX 5060 Ti in 19.42 seconds, using 1316 tokens (including thoughts, if any)
+
+<img src="svgs/Qwen3.5-9B-4.00bpw_NVIDIA-GeForce-RTX-5060-Tix1_15.5G-cat.svg" alt="Draw a picture of a cute cat using SVG" width="25%">
+
+The following cat was produced by `Qwen3.5-9B` at qwen/qwen3.5-9b via openrouter.ai in 1.42 seconds, using 724 tokens (including thoughts, if any)
+
+<img src="svgs/Qwen3.5-9B-openrouter.ai-qwen-qwen3.5-9b-cat.svg" alt="Draw a picture of a cute cat using SVG" width="25%">

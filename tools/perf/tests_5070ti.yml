@@ -92,7 +92,7 @@ models:
 - model: Qwen/Qwen3.5-9B
   tests:
   - model: turboderp/Qwen3.5-9B-exl3
-    revision: 4.00bpw
+    revision: 5.00bpw
     vram: 15.5
 - model: google/gemma-4-12B-it
   tests:

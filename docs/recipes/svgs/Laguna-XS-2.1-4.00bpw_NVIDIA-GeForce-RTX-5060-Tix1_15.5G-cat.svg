@@ -1,0 +1,39 @@
+<svg width="300" height="300" xmlns="http://www.w3.org/2000/svg">
+  <!-- Body -->
+  <circle cx="150" cy="180" r="80" fill="#d1b09b" />
+  
+  <!-- Head -->
+  <circle cx="150" cy="100" r="60" fill="#d1b09b" />
+  
+  <!-- Ears -->
+  <path d="M120 50 L135 20 L150 50 Z" fill="#d1b09b" />
+  <path d="M180 50 L165 20 L150 50 Z" fill="#d1b09b" />
+  
+  <!-- Inner ears -->
+  <circle cx="133" cy="33" r="14" fill="#f8d7da" />
+  <circle cx="167" cy="33" r="14" fill="#f8d7da" />
+  
+  <!-- Eyes -->
+  <circle cx="125" cy="90" r="15" fill="#fff" />
+  <circle cx="175" cy="90" r="15" fill="#fff" />
+  <circle cx="125" cy="90" r="6" fill="#333" />
+  <circle cx="175" cy="90" r="6" fill="#333" />
+  <circle cx="127" cy="88" r="3" fill="#fff" />
+  <circle cx="177" cy="88" r="3" fill="#fff" />
+  
+  <!-- Nose -->
+  <path d="M150 100 L140 110 L160 110 Z" fill="#f5a9a9" />
+  
+  <!-- Mouth -->
+  <path d="M140 115 Q150 120 160 115" stroke="#e06666" stroke-width="3" fill="none" />
+  
+  <!-- Whiskers -->
+  <path d="M130 115 L110 118" stroke="#888" stroke-width="2" />
+  <path d="M170 115 L190 118" stroke="#888" stroke-width="2" />
+  <path d="M130 120 L150 122" stroke="#888" stroke-width="2" />
+  <path d="M170 120 L190 122" stroke="#888" stroke-width="2" />
+  
+  <!-- Paws -->
+  <rect x="100" y="230" width="20" height="15" rx="5" fill="#d1b09b" />
+  <rect x="180" y="230" width="20" height="15" rx="5" fill="#d1b09b" />
+</svg>

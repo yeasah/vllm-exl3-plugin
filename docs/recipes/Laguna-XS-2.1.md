@@ -22,17 +22,34 @@ cpu_offload_params: experts
 #speculative_config: '{"model":"poolside/Laguna-XS-2.1-DFlash","num_speculative_tokens":15,"method":"dflash"}'
 ```
 
-|Platform|VRAM|Host RAM|Host Disk|KV|Concurrent Req.|Mean Prefill|Mean Output|
-|---|---|---|---|---|---|---|---|
-|RTX 3060|10.1 GiB (32.0%)|11.0 GiB (68.0%)|0.0 GiB (0.0%)|256K|1|1981 t/s|31 t/s|
-|RTX 3060|10.1 GiB (32.0%)|11.0 GiB (68.0%)|0.0 GiB (0.0%)|256K|4|5848 t/s|56 t/s|
-|RTX 5060 Ti|15.1 GiB (61.0%)|6.8 GiB (39.0%)|0.0 GiB (0.0%)|256K|1|4075 t/s|69 t/s|
-|RTX 5060 Ti|15.1 GiB (61.0%)|6.8 GiB (39.0%)|0.0 GiB (0.0%)|256K|4|11868 t/s|133 t/s|
-|RTX 5070 Ti|15.1 GiB (56.0%)|7.4 GiB (44.0%)|0.0 GiB (0.0%)|256K|1|7098 t/s|102 t/s|
-|RTX 5070 Ti|15.1 GiB (56.0%)|7.4 GiB (44.0%)|0.0 GiB (0.0%)|256K|4|20888 t/s|177 t/s|
+## Benchmarks for Laguna-XS-2.1
 
-## Cat!
+|Platform|Type|VRAM|Host RAM|Host Disk|KV|Req.|Prefill|Output|
+|---|---|---|---|---|---|---|---|---|
+|RTX 3060|4.00bpw|10.1 GiB <small>*(27.0%)*</small>|11.8 GiB <small>*(73.0%)*</small>|0.0 GiB <small>*(0.0%)*</small>|256K <small>*(3.0 GiB nvfp4)*</small>|1|3176 t/s|36 t/s <small>*(102% at 65K)*</small>|
+|RTX 3060|4.00bpw|10.1 GiB <small>*(27.0%)*</small>|11.8 GiB <small>*(73.0%)*</small>|0.0 GiB <small>*(0.0%)*</small>|256K <small>*(3.0 GiB nvfp4)*</small>|4|2921 t/s|59 t/s |
+|RTX 5060 Ti|4.00bpw|15.6 GiB <small>*(59.0%)*</small>|7.1 GiB <small>*(41.0%)*</small>|0.0 GiB <small>*(0.0%)*</small>|256K <small>*(3.0 GiB nvfp4)*</small>|1|6270 t/s|70 t/s <small>*(87% at 65K)*</small>|
+|RTX 5060 Ti|4.00bpw|15.6 GiB <small>*(59.0%)*</small>|7.1 GiB <small>*(41.0%)*</small>|0.0 GiB <small>*(0.0%)*</small>|256K <small>*(3.0 GiB nvfp4)*</small>|4|5773 t/s|144 t/s |
+|RTX 5070 Ti|4.00bpw|15.6 GiB <small>*(57.0%)*</small>|7.2 GiB <small>*(43.0%)*</small>|0.0 GiB <small>*(0.0%)*</small>|256K <small>*(3.0 GiB nvfp4)*</small>|1|10902 t/s|99 t/s <small>*(90% at 65K)*</small>|
+|RTX 5070 Ti|4.00bpw|15.6 GiB <small>*(57.0%)*</small>|7.2 GiB <small>*(43.0%)*</small>|0.0 GiB <small>*(0.0%)*</small>|256K <small>*(3.0 GiB nvfp4)*</small>|4|9906 t/s|190 t/s |
 
-The following cat was produced by `turboderp/Laguna-XS-2.1-exl3` at `4.00bpw` on a RTX 5060 Ti in 14.88 seconds, using 1050 tokens (including thoughts, if any)
+<small>
 
-<img src="cats/Laguna-XS-2.1.svg" alt="meow">
+- **Platform**: The GPU(s) that generated the benchmark.
+- **Type**: The configuration type: quantization, etc.
+- **VRAM**: Total VRAM used per vLLM's accounting. For MoEs, the share of experts resident in VRAM is shown in percent.
+- **Host RAM**: Total host RAM used for offload. For MoEs, the share of experts resident in host RAM is shown in percent.
+- **Host Disk**: For MoEs which serve some experts from disk, the size and percent of this amount.
+- **KV**: KV size in tokens as served, the data type, and the total VRAM used. Gives maximum context, or resident concurrency when above model max.
+- **Req**: Number of concurrent requests.
+- **Prefill**: The average prefill rate for each request, not including concurrency.
+- **Output**: The total output rate, including concurrency. Output rate at longer context is shown as a percent.
+- **Draft**: Details of draft model configuration and measured acceptance rate.
+
+</small>
+
+## SVGs
+
+The following cat was produced by `Laguna-XS-2.1` at 4.00bpw on a RTX 5060 Ti in 13.07 seconds, using 908 tokens (including thoughts, if any)
+
+<img src="svgs/Laguna-XS-2.1-4.00bpw_NVIDIA-GeForce-RTX-5060-Tix1_15.5G-cat.svg" alt="Draw a picture of a cute cat using SVG" width="25%">

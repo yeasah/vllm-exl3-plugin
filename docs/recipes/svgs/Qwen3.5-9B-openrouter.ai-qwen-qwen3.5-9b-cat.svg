@@ -1,0 +1,32 @@
+<svg width="200" height="200" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background Circle -->
+  <circle cx="100" cy="100" r="95" fill="#FFF8E1" />
+
+  <!-- Ears -->
+  <path d="M60 70 L40 40 L90 65 Z" fill="#FFAB91" stroke="#D84315" stroke-width="3"/>
+  <path d="M140 70 L160 40 L110 65 Z" fill="#FFAB91" stroke="#D84315" stroke-width="3"/>
+
+  <!-- Face Shape -->
+  <ellipse cx="100" cy="100" rx="65" ry="60" fill="#FFFFFF" stroke="#FFCC80" stroke-width="3"/>
+
+  <!-- Eyes -->
+  <circle cx="80" cy="95" r="12" fill="#333"/>
+  <circle cx="120" cy="95" r="12" fill="#333"/>
+  <!-- Eye Highlights -->
+  <circle cx="84" cy="92" r="4" fill="white"/>
+  <circle cx="124" cy="92" r="4" fill="white"/>
+
+  <!-- Nose & Mouth -->
+  <polygon points="100,110 95,118 105,118" fill="#FFAB91"/>
+  <path d="M95 122 Q100 128 105 122" stroke="#333" stroke-width="2" fill="none"/>
+
+  <!-- Whiskers -->
+  <line x1="60" y1="110" x2="30" y2="105" stroke="#CCC" stroke-width="2"/>
+  <line x1="60" y1="118" x2="30" y2="120" stroke="#CCC" stroke-width="2"/>
+  <line x1="140" y1="110" x2="170" y2="105" stroke="#CCC" stroke-width="2"/>
+  <line x1="140" y1="118" x2="170" y2="120" stroke="#CCC" stroke-width="2"/>
+
+  <!-- Cheeks -->
+  <ellipse cx="65" cy="115" rx="8" ry="6" fill="#FFCDD2" opacity="0.6"/>
+  <ellipse cx="135" cy="115" rx="8" ry="6" fill="#FFCDD2" opacity="0.6"/>
+</svg>

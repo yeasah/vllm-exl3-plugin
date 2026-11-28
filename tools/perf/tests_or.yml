@@ -1,4 +1,10 @@
 models:
+#- model: google/gemma-4-12B-it
+#  tests:
+#  - type: "openai"
+#    url: "https://generativelanguage.googleapis.com/v1beta/openai/"
+#    model: "gemma-4-12B-it"
+#    api_key_env: GEMINI_API_KEY
 - model: google/gemma-4-26B-A4B-it
   tests:
   - type: "openai"

@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-labelledby="catTitle catDesc">
+  <title id="catTitle">A cute cat</title>
+  <desc id="catDesc">A chibi ginger cat sitting on a moonlit hill beside a yarn ball, blinking and swishing its tail while little hearts float up.</desc>
+
+  <style>
+    .tail{transform-box:view-box;transform-origin:540px 648px;animation:swish 2.8s ease-in-out infinite alternate}
+    @keyframes swish{from{transform:rotate(7deg)}to{transform:rotate(-12deg)}}
+    .breath{transform-box:view-box;transform-origin:400px 708px;animation:breathe 4.2s ease-in-out infinite}
+    @keyframes breathe{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.03)}}
+    .head{animation:bob 4.2s ease-in-out infinite}
+    @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(6px)}}
+    .eyes{transform-box:view-box;transform-origin:400px 398px;animation:blink 4.6s infinite}
+    @keyframes blink{0%,90%,96%,100%{transform:scaleY(1)}93%{transform:scaleY(.06)}}
+    .earL{transform-box:view-box;transform-origin:330px 312px;animation:twitch 7s infinite}
+    .earR{transform-box:view-box;transform-origin:470px 312px;animation:twitch 7s infinite 3.4s}
+    @keyframes twitch{0%,86%,100%{transform:rotate(0deg)}88%{transform:rotate(-7deg)}91%{transform:rotate(4deg)}}
+    .whiskers{transform-box:view-box;transform-origin:400px 452px;animation:wiggle 3.4s ease-in-out infinite}
+    @keyframes wiggle{0%,100%{transform:rotate(0deg)}50%{transform:rotate(1.5deg)}}
+    .tw{animation:twinkle 3s ease-in-out infinite}
+    @keyframes twinkle{0%,100%{opacity:.25}50%{opacity:1}}
+    .cloud{animation:drift linear infinite}
+    .cA{animation-duration:95s;animation-delay:-40s}
+    .cB{animation-duration:130s;animation-delay:-80s}
+    @keyframes drift{from{transform:translateX(0)}to{transform:translateX(1160px)}}
+    .fly{animation:rise ease-in infinite}
+    @keyframes rise{0%{transform:translateY(0);opacity:0}25%{opacity:.55}100%{transform:translateY(-80px);opacity:0}}
+    .heart{transform-box:fill-box;transform-origin:center;opacity:0;animation:float 5s ease-in-out infinite}
+    .h2{animation-delay:1.7s}.h3{animation-delay:3.4s}
+    @keyframes float{0%{transform:translate(0,0) scale(.5);opacity:0}18%{opacity:1}60%{opacity:.85}100%{transform:translate(22px,-150px) scale(1.15);opacity:0}}
+    .yarn{transform-box:view-box;transform-origin:208px 726px;animation:nudge 4.5s ease-in-out infinite}
+    @keyframes nudge{0%,55%,100%{transform:rotate(0deg)}28%{transform:rotate(5deg)}}
+    .cheek{transition:fill-opacity .3s ease}
+    .bubble{opacity:0;transform:translateY(10px);transition:opacity .3s ease,transform .3s ease;pointer-events:none}
+    .cat:hover .bubble{opacity:1;transform:translateY(0)}
+    .cat:hover .cheek{fill-opacity:.9}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  </style>
+
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0F332F"/><stop offset=".55" stop-color="#1D5A50"/><stop offset="1" stop-color="#3E8B7C"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#FFD896" stop-opacity=".4"/><stop offset=".55" stop-color="#FFD896" stop-opacity=".14"/><stop offset="1" stop-color="#FFD896" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="moonglow">
+      <stop offset="0" stop-color="#FFE9A8" stop-opacity=".35"/><stop offset="1" stop-color="#FFE9A8" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="moonMask" maskUnits="userSpaceOnUse" x="540" y="50" width="170" height="170">
+      <rect x="540" y="50" width="170" height="170" fill="#fff"/>
+      <circle cx="646" cy="112" r="46" fill="#000"/>
+    </mask>
+    <clipPath id="yarnClip"><circle cx="208" cy="686" r="40"/></clipPath>
+    <path id="spark" d="M0 -9 L2.2 -2.2 L9 0 L2.2 2.2 L0 9 L-2.2 2.2 L-9 0 L-2.2 -2.2 Z" fill="#FFF3CF"/>
+    <path id="heart" d="M0 10 C0 4 -5 0 -10 0 C-16 0 -19 6 -19 11 C-19 20 -8 26 0 33 C8 26 19 20 19 11 C19 6 16 0 10 0 C5 0 0 4 0 10 Z" fill="#FF8FA3"/>
+  </defs>
+
+  <!-- sky -->
+  <rect width="800" height="800" fill="url(#sky)"/>
+
+  <!-- stars -->
+  <g fill="#FFEFC9">
+    <circle class="tw" cx="84" cy="96" r="3" style="animation-delay:0s;animation-duration:3s"/>
+    <circle class="tw" cx="150" cy="242" r="2" style="animation-delay:.8s;animation-duration:3.6s"/>
+    <circle class="tw" cx="252" cy="74" r="2.5" style="animation-delay:1.6s;animation-duration:2.8s"/>
+    <circle class="tw" cx="338" cy="148" r="2" style="animation-delay:.4s;animation-duration:4s"/>
+    <circle class="tw" cx="436" cy="64" r="2.5" style="animation-delay:1.2s;animation-duration:3.2s"/>
+    <circle class="tw" cx="545" cy="60" r="2" style="animation-delay:2s;animation-duration:3.8s"/>
+    <circle class="tw" cx="718" cy="92" r="3" style="animation-delay:.6s;animation-duration:2.6s"/>
+    <circle class="tw" cx="764" cy="236" r="2" style="animation-delay:1.8s;animation-duration:3.4s"/>
+    <circle class="tw" cx="58" cy="306" r="2.5" style="animation-delay:1s;animation-duration:4.2s"/>
+    <circle class="tw" cx="512" cy="178" r="2" style="animation-delay:2.4s;animation-duration:3s"/>
+    <use href="#spark" class="tw" transform="translate(190 120)" style="animation-delay:.5s;animation-duration:3.4s"/>
+    <use href="#spark" class="tw" transform="translate(690 190) scale(.85)" style="animation-delay:1.4s;animation-duration:2.8s"/>
+    <use href="#spark" class="tw" transform="translate(292 238) scale(.7)" style="animation-delay:2.2s;animation-duration:3.8s"/>
+    <use href="#spark" class="tw" transform="translate(540 244) scale(.75)" style="animation-delay:.9s;animation-duration:3.1s"/>
+  </g>
+
+  <!-- moon -->
+  <circle cx="620" cy="130" r="96" fill="url(#moonglow)"/>
+  <circle cx="620" cy="130" r="52" fill="#FFF3CF" mask="url(#moonMask)"/>
+
+  <!-- drifting clouds -->
+  <g class="cloud cA" fill="#4C968A" opacity=".32">
+    <ellipse cx="-250" cy="132" rx="58" ry="20"/><ellipse cx="-205" cy="120" rx="42" ry="17"/><ellipse cx="-288" cy="122" rx="34" ry="14"/>
+  </g>
+  <g class="cloud cB" fill="#4C968A" opacity=".26">
+    <ellipse cx="-150" cy="236" rx="44" ry="15"/><ellipse cx="-114" cy="227" rx="30" ry="12"/><ellipse cx="-182" cy="229" rx="26" ry="11"/>
+  </g>
+
+  <!-- hills -->
+  <path d="M0 585 Q160 500 340 560 Q520 620 800 530 L800 800 L0 800 Z" fill="#174A43"/>
+  <path d="M0 715 Q200 665 420 700 Q640 730 800 685 L800 800 L0 800 Z" fill="#0C2926"/>
+
+  <!-- grass tufts -->
+  <g stroke="#3E8A7C" stroke-width="4" stroke-linecap="round" fill="none">
+    <path d="M150 692 Q144 674 136 666"/><path d="M150 692 Q150 670 149 658"/><path d="M150 692 Q157 676 164 668"/>
+    <path d="M600 714 Q595 698 588 690"/><path d="M600 714 Q601 692 600 682"/><path d="M600 714 Q606 698 612 692"/>
+    <path d="M700 708 Q696 696 690 690"/><path d="M700 708 Q701 692 700 684"/>
+  </g>
+
+  <circle cx="400" cy="470" r="300" fill="url(#glow)"/>
+
+  <!-- fireflies -->
+  <g fill="#FFE9A8">
+    <circle class="fly" cx="150" cy="555" r="3"   opacity="0" style="animation-duration:9s;animation-delay:-2s"/>
+    <circle class="fly" cx="255" cy="368" r="2.5" opacity="0" style="animation-duration:11s;animation-delay:-6s"/>
+    <circle class="fly" cx="600" cy="432" r="3"   opacity="0" style="animation-duration:10s;animation-delay:-4s"/>
+    <circle class="fly" cx="688" cy="585" r="2.5" opacity="0" style="animation-duration:8.5s;animation-delay:-1s"/>
+    <circle class="fly" cx="95"  cy="440" r="2.5" opacity="0" style="animation-duration:12s;animation-delay:-7s"/>
+  </g>
+
+  <ellipse cx="400" cy="700" rx="175" ry="28" fill="#071E1C" opacity=".45"/>
+
+  <!-- yarn ball -->
+  <g class="yarn">
+    <circle cx="208" cy="686" r="40" fill="#FF8B7B"/>
+    <g clip-path="url(#yarnClip)" stroke="#E5655C" stroke-width="5" fill="none" stroke-linecap="round">
+      <path d="M168 664 Q208 646 248 664"/>
+      <path d="M164 688 Q208 668 252 688"/>
+      <path d="M172 710 Q208 694 244 710"/>
+      <path d="M208 646 Q190 686 210 726"/>
+    </g>
+    <path d="M170 706 Q146 726 120 716 Q102 709 100 719 Q99 728 112 728" stroke="#FF8B7B" stroke-width="5" fill="none" stroke-linecap="round"/>
+  </g>
+
+  <!-- ============ THE CAT ============ -->
+  <g class="cat">
+    <!-- tail (behind body) -->
+    <g class="tail">
+      <path d="M540 648 Q652 626 668 540 Q676 492 636 462" stroke="#FFB45E" stroke-width="44" fill="none" stroke-linecap="round"/>
+      <path d="M540 648 Q652 626 668 540 Q676 492 636 462" stroke="#EE8A3C" stroke-width="44" fill="none"
+            stroke-dasharray="16 44" stroke-dashoffset="34" opacity=".9"/>
+      <circle cx="636" cy="462" r="23" fill="#FFF4DF"/>
+    </g>
+
+    <!-- body -->
+    <g class="breath">
+      <ellipse cx="400" cy="590" rx="165" ry="118" fill="#FFB45E"/>
+      <g stroke="#EE8A3C" stroke-width="10" stroke-linecap="round" fill="none">
+        <path d="M248 552 Q266 562 272 582"/><path d="M246 596 Q264 606 268 626"/>
+        <path d="M552 552 Q534 562 528 582"/><path d="M554 596 Q536 606 532 626"/>
+      </g>
+      <ellipse cx="400" cy="602" rx="78" ry="88" fill="#FFF4DF"/>
+      <ellipse cx="352" cy="692" rx="36" ry="25" fill="#FFB45E"/>
+      <ellipse cx="448" cy="692" rx="36" ry="25" fill="#FFB45E"/>
+      <g stroke="#EE8A3C" stroke-width="5" stroke-linecap="round">
+        <path d="M341 681 L340 700 M363 680 L362 700"/>
+        <path d="M437 680 L436 700 M459 681 L460 700"/>
+      </g>
+    </g>
+
+    <!-- head -->
+    <g class="head">
+      <g class="earL">
+        <path d="M305 313 Q256 248 262 205 Q330 235 385 274 Z" fill="#FFB45E"/>
+        <path d="M312 305 Q280 262 272 232 Q322 252 372 278 Z" fill="#FF9E8A"/>
+      </g>
+      <g class="earR">
+        <path d="M495 313 Q544 248 538 205 Q470 235 415 274 Z" fill="#FFB45E"/>
+        <path d="M488 305 Q520 262 528 232 Q478 252 428 278 Z" fill="#FF9E8A"/>
+      </g>
+      <circle cx="400" cy="405" r="132" fill="#FFB45E"/>
+
+      <g stroke="#EE8A3C" stroke-width="11" stroke-linecap="round" fill="none">
+        <path d="M376 284 Q373 302 369 316"/>
+        <path d="M400 278 Q400 294 400 308"/>
+        <path d="M424 284 Q427 302 431 316"/>
+      </g>
+
+      <ellipse cx="400" cy="447" rx="50" ry="34" fill="#FFF4DF"/>
+      <ellipse class="cheek" cx="312" cy="448" rx="21" ry="13" fill="#FF8A75" fill-opacity=".55"/>
+      <ellipse class="cheek" cx="488" cy="448" rx="21" ry="13" fill="#FF8A75" fill-opacity=".55"/>
+
+      <g class="eyes">
+        <ellipse cx="338" cy="398" rx="25" ry="31" fill="#33201A"/>
+        <ellipse cx="462" cy="398" rx="25" ry="31" fill="#33201A"/>
+        <circle cx="330" cy="386" r="8.5" fill="#fff"/>
+        <circle cx="346" cy="414" r="4" fill="#fff" opacity=".85"/>
+        <circle cx="454" cy="386" r="8.5" fill="#fff"/>
+        <circle cx="470" cy="414" r="4" fill="#fff" opacity=".85"/>
+      </g>
+
+      <path d="M387 428 Q400 421 413 428 Q411 443 400 449 Q389 443 387 428 Z" fill="#FF7264"/>
+      <path d="M382 452 Q391 461 400 453 M400 453 Q409 461 418 452" stroke="#96543B" stroke-width="4.5" fill="none" stroke-linecap="round"/>
+
+      <g class="whiskers" stroke="#FFF6E8" stroke-width="3.5" stroke-linecap="round" fill="none" opacity=".8">
+        <path d="M306 432 Q248 424 210 430"/><path d="M308 446 Q246 448 212 458"/><path d="M310 460 Q256 468 224 480"/>
+        <path d="M494 432 Q552 424 590 430"/><path d="M492 446 Q554 448 588 458"/><path d="M490 460 Q544 468 576 480"/>
+      </g>
+    </g>
+
+    <!-- floating hearts -->
+    <g transform="translate(496 306)"><use href="#heart" class="heart"/></g>
+    <g transform="translate(526 336)"><use href="#heart" class="heart h2"/></g>
+    <g transform="translate(462 290) scale(.8)"><use href="#heart" class="heart h3"/></g>
+
+    <!-- hover speech bubble -->
+    <g class="bubble">
+      <path d="M196 198 L214 242 L256 198 Z" fill="#FFF6E8"/>
+      <rect x="132" y="140" width="160" height="58" rx="19" fill="#FFF6E8"/>
+      <text x="212" y="180" text-anchor="middle" font-family="'Trebuchet MS','Segoe UI',Verdana,sans-serif"
+            font-size="30" font-weight="700" fill="#23635A">meow!</text>
+    </g>
+  </g>
+</svg>

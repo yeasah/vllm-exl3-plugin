@@ -1,0 +1,68 @@
+<svg viewBox="0 0 400 260" xmlns="http://www.w3.org/2000/svg">
+  <style>
+    .fur { fill: #F5A0BC; stroke: #E87C85; stroke-width: 1; }
+    .face { fill: #FEF5E7; stroke: #DCAE9F; stroke-width: 1.5; }
+    .eye { fill: #BEBDBB; stroke: #FFF; stroke-width: 0.8; }
+    .nose { fill: #FFDEE9; }
+    .pupil { fill: #7A6F68; }
+    .whisker { fill: #AFAFAF; stroke: #FFF; stroke-width: 0.5; }
+  </style>
+
+  <!-- Ears -->
+  <circle cx="110" cy="70" r="25" class="fur" />
+  <circle cx="110" cy="70" r="25" class="fur" transform="rotate(60 110 70)" />
+  
+  <circle cx="290" cy="70" r="25" class="fur" />
+  <circle cx="290" cy="70" r="25" class="fur" transform="rotate(-60 290 70)" />
+
+  <!-- Body -->
+  <rect x="120" y="110" width="160" height="130" rx="30" ry="30" class="fur" />
+  <!-- Belly patch (white) -->
+  <path d="M150 170 Q200 150 250 170 L260 190 L250 210 L150 190 Z" fill="#FDFBF7" stroke="#DDD" stroke-dasharray="5,5"/>
+
+  <!-- Front paws (fluffy tips) -->
+  <path d="M145 190 L170 215 L165 220 L150 190" class="fur" transform="translate(145, -5) scale(0.8)"/>
+  <circle cx="155" cy="220" r="6" fill="#FFEAE6"/>
+
+  <path d="M270 190 L240 215 L235 220 L250 190" class="fur" transform="translate(270, -5) scale(0.8)"/>
+  <circle cx="260" cy="220" r="6" fill="#FFEAE6"/>
+
+  <!-- Head -->
+  <ellipse cx="200" cy="105" rx="120" ry="70" class="fur" />
+  
+  <!-- Whiskers -->
+  <line x1="170" y1="95" x2="170" y2="80" class="whisker" opacity="0.3"/>
+  <line x1="230" y1="95" x2="230" y2="80" class="whisker" opacity="0.3"/>
+  <line x1="170" y1="70" x2="155" y2="60" class="whisker"/>
+  <line x1="230" y1="70" x2="255" y2="60" class="whisker"/>
+  <line x1="195" y1="90" x2="200" y2="60" class="whisker"/>
+
+  <!-- Face Details -->
+  <g fill="#FFDDCC">
+    <ellipse cx="160" cy="110" rx="5" ry="3" />
+    <ellipse cx="240" cy="110" rx="5" ry="3" />
+  </g>
+
+  <g fill="#E87C85">
+    <circle cx="180" cy="100" r="15" />
+  </g>
+  
+  <!-- Eyes -->
+  <g fill="#E6D2BB">
+    <circle cx="190" cy="80" r="11" class="eye"/>
+    <circle cx="180" cy="80" r="8" class="pupil"/>
+  </g>
+
+  <g fill="#E6D2BB">
+    <circle cx="210" cy="80" r="11" class="eye"/>
+    <circle cx="220" cy="80" r="8" class="pupil"/>
+  </g>
+  <!-- Blush -->
+  <ellipse cx="185" cy="100" rx="8" ry="5" fill="#DAA8AD" opacity="0.5"/>
+  <ellipse cx="215" cy="100" rx="8" ry="5" fill="#DAA8AD" opacity="0.5"/>
+
+  <!-- Nose and Mouth -->
+  <ellipse cx="200" cy="135" rx="5" ry="6" class="nose"/>
+  
+  <path d="M195 140 Q200 135 205 140" stroke="#E87C85" stroke-width="1.5" fill="none"/>
+</svg>

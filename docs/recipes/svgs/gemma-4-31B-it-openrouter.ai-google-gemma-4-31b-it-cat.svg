@@ -1,0 +1,36 @@
+<svg width="400" height="400" viewBox="0 0 400 400" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background Circle for contrast -->
+  <circle cx="200" cy="200" r="180" fill="#fdf2f2" />
+
+  <!-- Ears -->
+  <polygon points="120,150 150,80 180,140" fill="#ffb7b2" stroke="#444" stroke-width="3" />
+  <polygon points="220,140 250,80 280,150" fill="#ffb7b2" stroke="#444" stroke-width="3" />
+  
+  <!-- Inner Ears -->
+  <polygon points="135,140 150,100 165,130" fill="#ffcada" />
+  <polygon points="235,130 250,100 265,140" fill="#ffcada" />
+
+  <!-- Body/Face -->
+  <ellipse cx="200" cy="200" rx="90" ry="75" fill="#ffb7b2" stroke="#444" stroke-width="3" />
+
+  <!-- Eyes -->
+  <circle cx="165" cy="190" r="8" fill="#444" />
+  <circle cx="235" cy="190" r="8" fill="#444" />
+  <!-- Eye highlights -->
+  <circle cx="167" cy="187" r="3" fill="white" />
+  <circle cx="237" cy="187" r="3" fill="white" />
+
+  <!-- Nose -->
+  <path d="M 195 210 L 205 210 L 200 215 Z" fill="#ff8da1" stroke="#444" stroke-width="1" />
+
+  <!-- Mouth -->
+  <path d="M 190 220 Q 200 230 210 220" fill="none" stroke="#444" stroke-width="2" stroke-linecap="round" />
+
+  <!-- Blushes -->
+  <circle cx="145" cy="210" r="10" fill="#ffcada" opacity="0.8" />
+  <circle cx="255" cy="210" r="10" fill="#ffcada" opacity="0.8" />
+
+  <!-- Paws -->
+  <ellipse cx="160" cy="250" rx="20" ry="15" fill="#ffb7b2" stroke="#444" stroke-width="3" />
+  <ellipse cx="240" cy="250" rx="20" ry="15" fill="#ffb7b2" stroke="#444" stroke-width="3" />
+</svg>

@@ -71,6 +71,15 @@ models:
         indexer_kv_dtype: fp8
       kv_cache_dtype: fp8
     vram: 31
+  - host_ram: 24
+    model: turboderp/Qwen3.8-Flash-Next-exl3
+    revision: 3.18bpw_h6_ng8
+    suffix: v30-h24
+    vllm_args:
+      attention_config:
+        indexer_kv_dtype: fp8
+      kv_cache_dtype: fp8
+    vram: 31   
 - model: LiquidAI/LFM3-1.7B
   tests:
   - model: Trisert/LFM3-1.7B-exl3
@@ -109,7 +118,7 @@ models:
 - model: Qwen/Qwen3.5-9B
   tests:
   - model: turboderp/Qwen3.5-9B-exl3
-    revision: 4.00bpw
+    revision: 5.00bpw
     vram: 15.5
 - model: google/gemma-4-12B-it
   tests:

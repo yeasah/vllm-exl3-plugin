@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <!-- Background (transparent or white) -->
+  <rect width="200" height="200" fill="#fff"/>
+
+  <!-- Body -->
+  <ellipse cx="100" cy="150" rx="35" ry="30" fill="#e67e22"/>
+
+  <!-- Head -->
+  <circle cx="100" cy="80" r="55" fill="#fff"/>
+
+  <!-- Left Ear -->
+  <polygon points="70,78 60,68 80,68" fill="#f1c40f"/>
+
+  <!-- Right Ear -->
+  <polygon points="130,78 140,68 120,68" fill="#f1c40f"/>
+
+  <!-- Eyes -->
+  <circle cx="95" cy="84" r="6" fill="#222"/>
+  <circle cx="105" cy="84" r="6" fill="#222"/>
+  <circle cx="95" cy="84" r="2" fill="#fff"/>
+  <circle cx="105" cy="84" r="2" fill="#fff"/>
+
+  <!-- Nose -->
+  <circle cx="100" cy="110" r="5" fill="#c0392b"/>
+
+  <!-- Mouth -->
+  <path d="M100 118 Q100 124 100 132" fill="none" stroke="#333" stroke-width="2"/>
+
+  <!-- Whiskers -->
+  <line x1="100" y1="86" x2="80" y2="94" stroke="#333" stroke-width="2"/>
+  <line x1="100" y1="86" x2="120" y2="94" stroke="#333" stroke-width="2"/>
+</svg>

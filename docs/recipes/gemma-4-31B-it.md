@@ -27,13 +27,34 @@ mm_processor_cache_gb: 1
 #speculative_config: '{"model":"google/gemma-4-31B-it-assistant","num_speculative_tokens":4}'
 ```
 
-|Platform|VRAM|Host RAM|KV|Concurrent Req.|Mean Prefill|Mean Output|
-|---|---|---|---|---|---|---|
-|RTX 5060 Ti x2|30.0 GiB|0.0 GiB|260K|1|1344 t/s|37 t/s|
-|RTX 5060 Ti x2|30.0 GiB|0.0 GiB|260K|4|4002 t/s|99 t/s|
+## Benchmarks for gemma-4-31B-it
 
-## Cat!
+|Platform|Type|VRAM|Host RAM|KV|Req.|Prefill|Output|
+|---|---|---|---|---|---|---|---|
+|RTX 5060 Ti x2|4.00bpw_mul1|31.1 GiB|0.0 GiB|276K <small>*(6.5 GiB fp8)*</small>|1|2265 t/s|37 t/s <small>*(84% at 65K)*</small>|
+|RTX 5060 Ti x2|4.00bpw_mul1|31.1 GiB|0.0 GiB|276K <small>*(6.5 GiB fp8)*</small>|4|1954 t/s|119 t/s |
 
-The following cat was produced by `turboderp/gemma-4-31B-it-exl3` at `4.00bpw_mul1` on a RTX 5060 Ti x2 in 25.71 seconds, using 955 tokens (including thoughts, if any)
+<small>
 
-<img src="cats/gemma-4-31B-it.svg" alt="meow">
+- **Platform**: The GPU(s) that generated the benchmark.
+- **Type**: The configuration type: quantization, etc.
+- **VRAM**: Total VRAM used per vLLM's accounting. For MoEs, the share of experts resident in VRAM is shown in percent.
+- **Host RAM**: Total host RAM used for offload. For MoEs, the share of experts resident in host RAM is shown in percent.
+- **Host Disk**: For MoEs which serve some experts from disk, the size and percent of this amount.
+- **KV**: KV size in tokens as served, the data type, and the total VRAM used. Gives maximum context, or resident concurrency when above model max.
+- **Req**: Number of concurrent requests.
+- **Prefill**: The average prefill rate for each request, not including concurrency.
+- **Output**: The total output rate, including concurrency. Output rate at longer context is shown as a percent.
+- **Draft**: Details of draft model configuration and measured acceptance rate.
+
+</small>
+
+## SVGs
+
+The following cat was produced by `gemma-4-31B-it` at 4.00bpw_mul1 on a RTX 5060 Ti x2 in 25.57 seconds, using 948 tokens (including thoughts, if any)
+
+<img src="svgs/gemma-4-31B-it-4.00bpw_mul1_NVIDIA-GeForce-RTX-5060-Tix2_31G-cat.svg" alt="Draw a picture of a cute cat using SVG" width="25%">
+
+The following cat was produced by `gemma-4-31B-it` at google/gemma-4-31b-it via openrouter.ai in 13.82 seconds, using 940 tokens (including thoughts, if any)
+
+<img src="svgs/gemma-4-31B-it-openrouter.ai-google-gemma-4-31b-it-cat.svg" alt="Draw a picture of a cute cat using SVG" width="25%">

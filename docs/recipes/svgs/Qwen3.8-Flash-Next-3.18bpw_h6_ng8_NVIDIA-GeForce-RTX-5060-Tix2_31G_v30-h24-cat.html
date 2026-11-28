@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mochi — a cute cat, drawn in SVG</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Karla:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+/* ============ TOKENS ============ */
+:root{
+  --paper:#eff2ea; --paper-2:#e4ebe2; --panel:#fbfaf4; --panel-line:#d9ded4;
+  --ink:#1c2f33; --ink-soft:#526868; --ink-faint:#8ea09d;
+  --sun:#f4a95d; --berry:#e06a72; --sage:#7ea98b; --teal:#2e5f66; --grape:#8f7fb8;
+
+  /* scene */
+  --sky-1:#dceef2; --sky-2:#fdeeda; --sky-3:#c8e4ea;
+  --floor:#e2cfae; --floor-2:#cdb493;
+  --sun-glow:#ffd08a; --moon:#f7f2e0; --hill:#bcd8c2;
+
+  /* cat */
+  --fur:#f8d9a8; --fur-hi:#fbe8c6; --fur-shade:#eec28c; --fur-dark:#e0a467;
+  --cream:#fff8ec; --line:#4a2f21; --ear:#f2a2a8; --nose:#ec7b86;
+  --eye:#2b1c15; --shine:#ffffff; --blush:#f2949c; --iris:#8fbf9f;
+  --night:0;
+}
+html.night{
+  --paper:#111f25; --paper-2:#0c171c; --panel:#17282e; --panel-line:#294049;
+  --ink:#eaf1e9; --ink-soft:#9fb5b2; --ink-faint:#6c8383;
+  --sky-1:#16283c; --sky-2:#2d3d5c; --sky-3:#0f1d30;
+  --floor:#2a3a3f; --floor-2:#1d2b30;
+  --sun-glow:#3a4f74; --moon:#f6f0dc; --hill:#22383f;
+  --fur:#e3c296; --fur-hi:#eed7b0; --fur-shade:#cfa375; --fur-dark:#b9834f;
+  --cream:#f4e7d3; --line:#33251d; --ear:#dd8d94; --nose:#d2697400; --nose:#d26974;
+  --eye:#1a100c; --shine:#f4f7ff; --blush:#c97b83; --iris:#7fae8f;
+  --night:1;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:'Karla',system-ui,sans-serif;
+  color:var(--ink);
+  background:var(--paper);
+  transition:background .8s ease, color .8s ease;
+  overflow-x:hidden;
+  -webkit-font-smoothing:antialiased;
+}
+/* layered ambient background */
+.bg{position:fixed;inset:0;z-index:-3;pointer-events:none;
+  background:
+   radial-gradient(900px 620px at 88% -8%, color-mix(in srgb,var(--sun) 32%, transparent), transparent 62%),
+   radial-gradient(760px 560px at 4% 106%, color-mix(in srgb,var(--sage) 34%, transparent), transparent 60%),
+   radial-gradient(620px 420px at 50% 40%, color-mix(in srgb,var(--sky-1) 60%, transparent), transparent 70%),
+   linear-gradient(178deg,var(--paper) 0%, var(--paper-2) 100%);
+  transition:background .8s ease;}
+.bg::after{content:"";position:absolute;inset:0;opacity:.5;
+  background-image:radial-gradient(currentColor 1px, transparent 1px);
+  background-size:26px 26px;color:color-mix(in srgb,var(--ink) 12%, transparent);
+  -webkit-mask-image:linear-gradient(180deg,#000,transparent 78%);mask-image:linear-gradient(180deg,#000,transparent 78%);}
+.grain{position:fixed;inset:0;z-index:-2;pointer-events:none;opacity:.35;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");}
+html.night .grain{mix-blend-mode:screen;opacity:.13}
+.motes{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.mote{position:absolute;bottom:-12px;border-radius:50%;
+  background:color-mix(in srgb,var(--sun) 70%, white);opacity:.0;
+  animation:drift linear infinite;}
+@keyframes drift{
+  0%{transform:translate3d(0,0,0) scale(.6);opacity:0}
+  12%{opacity:.6}
+  70%{opacity:.35}
+  100%{transform:translate3d(var(--dx),-108vh,0) scale(1);opacity:0}
+}
+
+/* ============ SHELL ============ */
+.wrap{max-width:1240px;margin:0 auto;padding:22px clamp(16px,3.4vw,44px) 0}
+header.top{display:flex;align-items:center;gap:18px;padding:6px 0 26px}
+.mark{display:flex;align-items:center;gap:10px;font-family:'Baloo 2';font-weight:800;font-size:1.12rem;letter-spacing:-.01em}
+.mark svg{width:30px;height:30px;overflow:visible}
+.mark .pw{fill:var(--berry);transition:transform .3s cubic-bezier(.3,1.7,.5,1)}
+.mark:hover .pw{transform:translateY(-3px) rotate(-12deg)}
+.mark small{display:block;font-family:'Karla';font-weight:500;font-size:.66rem;letter-spacing:.22em;
+  text-transform:uppercase;color:var(--ink-faint);margin-top:-4px}
+nav.top-nav{margin-left:auto;display:flex;gap:6px;align-items:center}
+nav.top-nav a{color:var(--ink-soft);text-decoration:none;font-size:.8rem;font-weight:700;
+  letter-spacing:.08em;text-transform:uppercase;padding:9px 12px;border-radius:99px;transition:.25s}
+nav.top-nav a:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.nightbtn{font-family:'Karla';font-weight:700;font-size:.78rem;letter-spacing:.06em;text-transform:uppercase;
+  border:2px solid var(--panel-line);background:var(--panel);color:var(--ink);
+  padding:9px 16px;border-radius:99px;cursor:pointer;display:flex;gap:8px;align-items:center;
+  transition:transform .25s cubic-bezier(.3,1.6,.5,1), box-shadow .25s, border-color .25s, background .5s}
+.nightbtn:hover{transform:translateY(-2px);box-shadow:0 8px 20px -10px rgba(0,0,0,.5);border-color:var(--sun)}
+.nightbtn .orb{width:13px;height:13px;border-radius:50%;background:var(--sun);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--sun) 30%,transparent);transition:.5s}
+html.night .nightbtn .orb{background:#5f7ba8;box-shadow:inset -4px -2px 0 0 #cfd8e8, 0 0 0 3px #5f7ba855}
+
+/* ============ STAGE ============ */
+.stage{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(340px,.88fr);gap:clamp(24px,3.2vw,52px);align-items:start;padding-bottom:60px}
+
+/* --- artboard --- */
+.artboard{position:relative}
+.board-head{display:flex;align-items:center;gap:10px;font-size:.74rem;letter-spacing:.14em;
+  text-transform:uppercase;font-weight:700;color:var(--ink-faint);padding:0 6px 10px}
+.board-head .dots{display:flex;gap:5px}
+.board-head .dots i{width:9px;height:9px;border-radius:50%;display:block}
+.board-head .dots i:nth-child(1){background:var(--berry)}
+.board-head .dots i:nth-child(2){background:var(--sun)}
+.board-head .dots i:nth-child(3){background:var(--sage)}
+.board-head .dims{margin-left:auto;font-variant-numeric:tabular-nums;
+  border:1px dashed var(--panel-line);padding:3px 9px;border-radius:6px}
+.canvas{
+  position:relative;aspect-ratio:420/440;border-radius:30px;overflow:hidden;
+  background:var(--sky-1);cursor:crosshair;
+  border:1px solid color-mix(in srgb,var(--line) 25%, transparent);
+  box-shadow:0 2px 0 color-mix(in srgb,var(--line) 18%,transparent),
+             0 26px 50px -26px rgba(24,40,44,.45),
+             inset 0 0 0 6px color-mix(in srgb,#fff 42%, transparent);
+  transition:box-shadow .4s, border-color .6s, background .8s;
+}
+html.night .canvas{box-shadow:0 2px 0 rgba(0,0,0,.4), 0 26px 60px -22px rgba(0,0,0,.75), inset 0 0 0 6px rgba(255,255,255,.07)}
+.canvas:hover{box-shadow:0 2px 0 color-mix(in srgb,var(--line) 22%,transparent), 0 34px 62px -26px rgba(24,40,44,.5), inset 0 0 0 6px color-mix(in srgb,#fff 52%, transparent)}
+.crop{position:absolute;width:20px;height:20px;pointer-events:none;opacity:0;transition:.35s}
+.artboard:hover .crop{opacity:.75}
+.crop.tl{top:11px;left:11px;border-left:2px solid var(--line);border-top:2px solid var(--line)}
+.crop.tr{top:11px;right:11px;border-right:2px solid var(--line);border-top:2px solid var(--line)}
+.crop.bl{bottom:11px;left:11px;border-left:2px solid var(--line);border-bottom:2px solid var(--line)}
+.crop.br{bottom:11px;right:11px;border-right:2px solid var(--line);border-bottom:2px solid var(--line)}
+.ruler{height:22px;border-radius:0 0 12px 12px;margin:0 12px;
+  background:repeating-linear-gradient(90deg,var(--panel-line) 0 1px,transparent 1px 20px);
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);opacity:.9}
+figcaption.hint{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:14px;
+  font-size:.84rem;color:var(--ink-faint);font-style:italic}
+figcaption.hint b{font-style:normal;color:var(--ink-soft);font-weight:700}
+
+/* meow bubble */
+.bubble{position:absolute;left:50%;top:8%;transform:translate(-50%,0) scale(.2) rotate(-8deg);
+  opacity:0;pointer-events:none;font-family:'Baloo 2';font-weight:800;font-size:clamp(1.5rem,3.4vw,2.3rem);
+  background:var(--cream);color:var(--ink);padding:.24em .7em .34em;border-radius:22px 22px 22px 6px;
+  border:3px solid var(--line);box-shadow:0 8px 0 -2px color-mix(in srgb,var(--line) 25%,transparent);
+  white-space:nowrap;letter-spacing:-.01em}
+.bubble.show{animation:bubblePop 1.5s cubic-bezier(.2,1.5,.4,1) forwards}
+@keyframes bubblePop{
+  0%{opacity:0;transform:translate(-50%,14px) scale(.2) rotate(-8deg)}
+  22%{opacity:1;transform:translate(-50%,-6px) scale(1.08) rotate(3deg)}
+  36%{transform:translate(-50%,0) scale(1) rotate(-5deg)}
+  78%{opacity:1;transform:translate(-50%,-4px) scale(1) rotate(-5deg)}
+  100%{opacity:0;transform:translate(-50%,-30px) scale(.85) rotate(-9deg)}
+}
+
+/* --- side panel --- */
+.eyebrow{font-size:.72rem;font-weight:700;letter-spacing:.24em;text-transform:uppercase;color:var(--berry);
+  display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.eyebrow::before{content:"";width:34px;height:2px;background:currentColor;display:block}
+h1{font-family:'Baloo 2';font-weight:800;font-size:clamp(4.4rem,11vw,8.4rem);line-height:.82;
+  letter-spacing:-.045em;margin:0 0 .1em;position:relative;display:inline-block}
+h1 .dot{color:var(--berry)}
+h1 .tag{position:absolute;top:.4em;right:-2.6em;font-family:'Karla';font-weight:700;font-size:.8rem;
+  letter-spacing:.1em;background:var(--ink);color:var(--paper);padding:4px 9px;border-radius:8px;transform:rotate(6deg)}
+.sub{font-family:'Baloo 2';font-weight:600;font-size:clamp(1.3rem,2.5vw,1.75rem);line-height:1.15;
+  letter-spacing:-.02em;color:var(--ink-soft);margin:.1em 0 1.1em;max-width:22ch}
+.sub em{font-style:normal;color:var(--berry);border-bottom:4px solid color-mix(in srgb,var(--berry) 30%,transparent)}
+.lede{font-size:1.02rem;line-height:1.68;color:var(--ink-soft);max-width:46ch;margin:0 0 26px}
+.lede strong{color:var(--ink);font-weight:700}
+
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:30px}
+.btn{position:relative;font-family:'Baloo 2';font-weight:700;font-size:1rem;letter-spacing:-.01em;
+  border:0;cursor:pointer;padding:13px 20px 14px;border-radius:14px;background:var(--panel);color:var(--ink);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--ink) 12%,transparent), 0 6px 0 -1px color-mix(in srgb,var(--ink) 14%,transparent);
+  transition:transform .18s cubic-bezier(.3,1.7,.4,1), box-shadow .18s, background .4s;color:var(--ink)}
+.btn:hover{transform:translateY(-3px);box-shadow:0 0 0 2px var(--ink), 0 9px 0 -1px color-mix(in srgb,var(--ink) 22%,transparent)}
+.btn:active{transform:translateY(2px);box-shadow:0 0 0 2px var(--ink), 0 3px 0 -1px color-mix(in srgb,var(--ink) 22%,transparent)}
+.btn.pri{background:var(--berry);color:#fff5f4}
+.btn.pri:hover{box-shadow:0 0 0 2px var(--line), 0 9px 0 -1px color-mix(in srgb,var(--line) 45%,transparent)}
+.btn.sun{background:var(--sun)}
+.btn.sage{background:var(--sage);color:#0f2418}
+.btn .kbd{font-family:'Karla';font-size:.66rem;font-weight:700;opacity:.55;margin-left:7px;
+  border:1px solid currentColor;border-radius:5px;padding:1px 5px;vertical-align:2px}
+
+/* layers */
+.layers{border:1px solid var(--panel-line);border-radius:20px;background:var(--panel);overflow:hidden;transition:background .6s,border-color .6s}
+.layers h3{margin:0;padding:14px 18px 12px;font-family:'Karla';font-weight:700;font-size:.7rem;
+  letter-spacing:.22em;text-transform:uppercase;color:var(--ink-faint);
+  border-bottom:1px solid var(--panel-line);display:flex;gap:8px;align-items:center}
+.layers h3 span{margin-left:auto;font-family:'Baloo 2';letter-spacing:0;text-transform:none;font-size:.86rem;color:var(--ink-soft)}
+.layer{display:flex;align-items:center;gap:12px;padding:11px 18px;cursor:pointer;position:relative;
+  border-bottom:1px solid color-mix(in srgb,var(--panel-line) 55%,transparent);
+  transition:padding-left .25s ease, background .25s ease}
+.layer:last-child{border-bottom:0}
+.layer::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--c);transform:scaleY(0);
+  transform-origin:50% 50%;transition:transform .28s cubic-bezier(.3,1.5,.5,1)}
+.layer:hover{padding-left:26px;background:color-mix(in srgb,var(--c) 12%, transparent)}
+.layer:hover::before{transform:scaleY(1)}
+.layer i{width:14px;height:14px;border-radius:5px;background:var(--c);flex:none;
+  box-shadow:0 0 0 0 color-mix(in srgb,var(--c) 45%,transparent);transition:box-shadow .3s, transform .3s}
+.layer:hover i{transform:rotate(-14deg) scale(1.15);box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 26%,transparent)}
+.layer b{font-weight:700;font-size:.98rem}
+.layer code{margin-left:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.76rem;
+  color:var(--ink-faint);letter-spacing:-.02em}
+
+/* ============ STRIP ============ */
+.strip{border-top:1px solid var(--panel-line);border-bottom:1px solid var(--panel-line);
+  padding:34px 0;display:grid;grid-template-columns:auto 1fr auto;gap:36px;align-items:center}
+.stats{display:flex;gap:clamp(18px,3vw,44px)}
+.stat b{display:block;font-family:'Baloo 2';font-weight:800;font-size:clamp(1.7rem,3.4vw,2.5rem);line-height:1;letter-spacing:-.03em}
+.stat span{font-size:.68rem;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-faint);font-weight:700}
+.swatches{display:flex;flex-wrap:wrap;gap:8px}
+.sw{display:flex;align-items:center;gap:8px;font-family:ui-monospace,Menlo,monospace;font-size:.72rem;
+  padding:6px 12px 6px 6px;border-radius:99px;background:var(--panel);border:1px solid var(--panel-line);
+  transition:transform .25s cubic-bezier(.3,1.7,.4,1), background .5s}
+.sw:hover{transform:translateY(-4px) rotate(-2deg)}
+.sw em{width:22px;height:22px;border-radius:50%;display:block;box-shadow:inset 0 0 0 2px rgba(0,0,0,.15)}
+.verb{font-family:'Baloo 2';font-weight:800;font-size:1.05rem;writing-mode:vertical-rl;transform:rotate(180deg);
+  color:var(--ink-faint);letter-spacing:.1em}
+
+/* ============ RECIPE ============ */
+.recipe{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(20px,4vw,60px);padding:clamp(48px,7vw,92px) 0}
+.recipe .head{position:sticky;top:34px;align-self:start}
+.recipe h2{font-family:'Baloo 2';font-weight:800;font-size:clamp(2.6rem,5.2vw,4.2rem);line-height:.95;
+  letter-spacing:-.04em;margin:6px 0 14px}
+.recipe .head p{color:var(--ink-soft);font-size:1rem;line-height:1.7;max-width:34ch}
+.steps{list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:auto 1fr;gap:22px;align-items:start;
+  padding:26px 0;border-top:1px dashed var(--panel-line)}
+.steps li:last-child{border-bottom:1px dashed var(--panel-line)}
+.steps li::before{content:counter(s,decimal-leading-zero);font-family:'Baloo 2';font-weight:800;
+  font-size:clamp(2.2rem,4.4vw,3.4rem);line-height:.8;color:color-mix(in srgb,var(--berry) 42%, var(--ink-faint));
+  transition:color .35s,transform .35s cubic-bezier(.3,1.6,.4,1)}
+.steps li:hover::before{color:var(--berry);transform:translateX(4px) rotate(-6deg)}
+.steps h4{font-family:'Baloo 2';font-weight:700;font-size:1.3rem;margin:.1em 0 .3em;letter-spacing:-.02em}
+.steps p{margin:0;color:var(--ink-soft);line-height:1.62;font-size:.98rem;max-width:52ch}
+.steps code{font-family:ui-monospace,Menlo,monospace;font-size:.86em;background:color-mix(in srgb,var(--sage) 22%,transparent);
+  padding:2px 7px;border-radius:6px;color:var(--ink)}
+.steps li:nth-child(even){padding-left:clamp(0px,3vw,42px)}
+
+/* ============ RIBBON ============ */
+.ribbon{overflow:hidden;border-top:2px solid var(--line);background:var(--ink);color:var(--paper);
+  padding:12px 0;margin-top:20px}
+.ribbon .track{display:flex;gap:40px;width:max-content;animation:slide 26s linear infinite}
+.ribbon span{font-family:'Baloo 2';font-weight:700;font-size:1rem;letter-spacing:.05em;white-space:nowrap;opacity:.9}
+.ribbon span i{font-style:normal;color:var(--sun)}
+@keyframes slide{to{transform:translateX(-50%)}}
+.ribbon:hover .track{animation-play-state:paused}
+footer{padding:40px 0 60px;font-size:.82rem;color:var(--ink-faint);display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+footer b{color:var(--ink-soft)}
+
+/* reveal */
+.reveal{opacity:0;transform:translateY(22px);transition:opacity .8s cubic-bezier(.2,.8,.2,1),transform .8s cubic-bezier(.2,.8,.2,1)}
+.reveal.in{opacity:1;transform:none}
+
+/* ============ SVG STYLES ============ */
+#catSvg{display:block;width:100%;height:100%}
+#catSvg *{stroke-linejoin:round;stroke-linejoin:round;stroke-linecap:round}
+#catSvg .sky{fill:url(#skyGrad)}
+#skyGrad .s1{stop-color:var(--sky-3);transition:stop-color .8s}
+#skyGrad .s2{stop-color:var(--sky-1);transition:stop-color .8s}
+#skyGrad .s3{stop-color:var(--sky-2);transition:stop-color .8s}
+#catSvg .glow{fill:url(#glowGrad)}
+#glowGrad .g1{stop-color:var(--sun-glow);stop-opacity:.85;transition:stop-color .8s}
+#glowGrad .g2{stop-color:var(--sun-glow);stop-opacity:0;transition:stop-color .8s}
+#catSvg .sun{fill:var(--sun-glow);transition:opacity .8s,fill .8s}
+#catSvg .moon{fill:var(--moon);opacity:0;transition:opacity .8s}
+html.night #catSvg .sun{opacity:0}
+html.night #catSvg .moon{opacity:1;animation:spinSlow 60s linear infinite}
+@keyframes spinSlow{to{transform:rotate(360deg)}}
+#catSvg .stars circle{fill:#fff8e6;opacity:0;transition:opacity 1s}
+html.night #catSvg .stars circle{opacity:.9;animation:twinkle 3.4s ease-in-out infinite}
+@keyframes twinkle{0%,100%{opacity:.25;transform:scale(.7)}50%{opacity:1;transform:scale(1.15)}}
+#catSvg .hill{fill:var(--hill);opacity:.75;transition:fill .8s}
+#catSvg .floor{fill:url(#floorGrad)}
+#floorGrad .f1{stop-color:var(--floor);transition:stop-color .8s}
+#floorGrad .f2{stop-color:var(--floor-2);transition:stop-color .8s}
+#catSvg .shadow{fill:#3b2a1c;opacity:.16}
+#catSvg .pot{fill:var(--berry);stroke:var(--line);stroke-width:3}
+#catSvg .pot2{fill:color-mix(in srgb,var(--berry) 72%, #000);opacity:.35}
+#catSvg .leaf{fill:var(--sage);stroke:var(--line);stroke-width:2.6}
+#catSvg .mug{fill:var(--cream);stroke:var(--line);stroke-width:3}
+#catSvg .steam{fill:none;stroke:var(--line);stroke-width:2.4;opacity:.32;stroke-dasharray:20 40;animation:steam 3.4s linear infinite}
+@keyframes steam{from{stroke-dashoffset:60;opacity:0}25%{opacity:.4}to{stroke-dashoffset:-30;opacity:0}}
+#catSvg .wire{fill:none;stroke:var(--line);stroke-width:2;opacity:.5}
+#catSvg .bulb{stroke:var(--line);stroke-width:1.6}
+#catSvg .bulb.a{fill:var(--sun)} #catSvg .bulb.b{fill:var(--berry)} #catSvg .bulb.c{fill:var(--sage)} #catSvg .bulb.d{fill:var(--grape)}
+#catSvg .bulb{animation:blinkBulb 3.2s ease-in-out infinite}
+@keyframes blinkBulb{0%,100%{opacity:.55}50%{opacity:1}}
+html.night #catSvg .bulb{filter:drop-shadow(0 0 6px currentColor)}
+#catSvg .line{stroke:var(--line)}
+#catSvg .fur{fill:var(--fur);stroke:var(--line);stroke-width:3.6;transition:fill .8s}
+#catSvg .furfill{fill:var(--fur);transition:fill .8s}
+#catSvg .shade{fill:var(--fur-shade);transition:fill .8s}
+#catSvg .stripe{fill:none;stroke:var(--fur-dark);stroke-linecap:round;transition:stroke .8s}
+#catSvg .cream{fill:var(--cream);stroke:var(--line);stroke-width:3;transition:fill .8s}
+#catSvg .earin{fill:var(--ear);transition:fill .8s}
+#catSvg .nose{fill:var(--nose);stroke:var(--line);stroke-width:2.4;transition:transform .3s cubic-bezier(.3,1.9,.4,1),fill .8s;transform-box:view-box;transform-origin:210px 188px}
+#catSvg .mouth{fill:none;stroke:var(--line);stroke-width:3;stroke-linecap:round}
+#catSvg .whisker{fill:none;stroke:var(--line);stroke-width:2.4;opacity:.42}
+#catSvg #whiskers{transform-box:view-box;transform-origin:210px 196px;animation:swayWhisk 5.5s ease-in-out infinite}
+@keyframes swayWhisk{0%,100%{transform:rotate(-.8deg)}50%{transform:rotate(.9deg)}}
+#catSvg .blush{fill:var(--blush);opacity:.55;transition:opacity .35s,fill .8s}
+#catSvg .eye{transform-box:view-box;transition:transform .1s ease-out}
+#catSvg .eyeball{fill:var(--eye);transition:fill .8s}
+#catSvg .iris{fill:var(--iris);opacity:.85}
+#catSvg .shine{fill:var(--shine)}
+#catSvg .happy{opacity:0;transition:opacity .18s}
+#catSvg .happy path{fill:none;stroke:var(--line);stroke-width:4.2;stroke-linecap:round}
+#catSvg.blink .eye{transform:scaleY(.08)}
+#catSvg.nap .eye{transform:scaleY(.07)}
+#catSvg.happy .happy{opacity:1}
+#catSvg.happy .eye{transform:scaleY(.14)}
+#catSvg.alert .eyeball{transform-box:view-box;transform:scale(1.16)}
+#catSvg .purr{fill:none;stroke:var(--berry);stroke-width:2.6;opacity:0;transition:opacity .3s}
+#catSvg:hover .purr,#catSvg.purring .purr{opacity:.9;animation:purrPulse 1s ease-in-out infinite}
+@keyframes purrPulse{0%,100%{transform:translateX(0);opacity:.35}50%{transform:translateX(3px);opacity:.95}}
+#catSvg #cat{transform-box:view-box;transform-origin:210px 350px;transition:transform .55s cubic-bezier(.3,1.6,.4,1)}
+#catSvg.hop #cat{transform:translateY(-16px) scale(1.02)}
+#catSvg.boop .nose{transform:scale(1.35)}
+#catSvg.boop .blush{opacity:.95}
+#catSvg.wiggle #cat{animation:wig .6s ease-in-out}
+@keyframes wig{0%,100%{transform:rotate(0)}20%{transform:rotate(-4deg)}45%{transform:rotate(3.5deg)}70%{transform:rotate(-2deg)}}
+#catSvg #head{transform-box:view-box;transform-origin:210px 240px;transition:transform .35s ease-out}
+#catSvg #eyes{transform-box:view-box;transition:transform .22s cubic-bezier(.2,1.4,.4,1)}
+#catSvg #tail{transform-box:view-box;transform-origin:283px 318px;animation:swish 3.4s ease-in-out infinite}
+@keyframes swish{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(9deg)}}
+#catSvg.zoomies #tail{animation-duration:.75s}
+#catSvg.nap #tail,#catSvg.nap #whiskers{animation-play-state:paused}
+#catSvg #body{transform-box:view-box;transform-origin:210px 350px;animation:breathe 3.6s ease-in-out infinite}
+@keyframes breathe{0%,100%{transform:scale(1,1)}50%{transform:scale(1.012,1.022)}}
+#catSvg.nap #body{animation-duration:5.4s}
+#catSvg .earL{transform-box:view-box;transform-origin:160px 110px;animation:twitch 6.2s ease-in-out infinite}
+#catSvg .earR{transform-box:view-box;transform-origin:260px 110px;animation:twitch 6.2s ease-in-out 1.1s infinite}
+@keyframes twitch{0%,86%,100%{transform:rotate(0)}90%{transform:rotate(-7deg)}94%{transform:rotate(4deg)}}
+#catSvg .tail-o{fill:none;stroke:var(--line);stroke-width:38;stroke-linecap:round}
+#catSvg .tail-f{fill:none;stroke:var(--fur);stroke-width:31;stroke-linecap:round;transition:stroke .8s}
+#catSvg .tail-s{fill:none;stroke:var(--fur-dark);stroke-width:31;stroke-linecap:butt;
+  stroke-dasharray:9 31;stroke-dashoffset:-16;transition:stroke .8s}
+#catSvg #treat{opacity:0;transform-box:view-box;transform-origin:300px 30px;transform:translateY(-40px);
+  transition:opacity .35s, transform .5s cubic-bezier(.3,1.7,.4,1)}
+#catSvg.treat #treat{opacity:1;transform:translateY(0);animation:swing 1.8s ease-in-out infinite}
+@keyframes swing{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(6deg)}}
+#catSvg #zzz text{font-family:'Baloo 2';font-weight:800;fill:var(--ink);opacity:0}
+#catSvg.nap #zzz text{animation:zz 3.2s ease-out infinite}
+#catSvg.nap #zzz text:nth-child(2){animation-delay:1.05s}
+#catSvg.nap #zzz text:nth-child(3){animation-delay:2.1s}
+@keyframes zz{0%{opacity:0;transform:translate(0,0) scale(.6) rotate(-8deg)}
+  20%{opacity:.9}100%{opacity:0;transform:translate(26px,-58px) scale(1.3) rotate(14deg)}}
+#catSvg #fx .pop{transform-box:view-box;animation:heartUp 1.7s ease-out forwards}
+@keyframes heartUp{0%{opacity:0;transform:translateY(0) scale(.3) rotate(var(--r))}
+  18%{opacity:1}100%{opacity:0;transform:translateY(-96px) scale(1.15) rotate(var(--r))}}
+#selbox rect.box{fill:none;stroke:var(--berry);stroke-width:2;stroke-dasharray:7 6;animation:march 1s linear infinite}
+@keyframes march{to{stroke-dashoffset:-13}}
+#selbox rect.h{fill:var(--berry);width:7px;height:7px}
+#selbox{opacity:0;transition:opacity .2s}
+#selbox.on{opacity:1}
+.stamp{fill:var(--line);opacity:.22;transform-box:view-box;animation:stampIn .5s cubic-bezier(.3,1.8,.4,1) both}
+@keyframes stampIn{from{opacity:0;transform:scale(.2) rotate(-40deg)}to{opacity:.22;transform:scale(1) rotate(var(--rot))}}
+html.night .stamp{fill:var(--cream);opacity:.16}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);opacity:0;pointer-events:none;
+  background:var(--ink);color:var(--paper);font-family:'Baloo 2';font-weight:700;padding:10px 20px;border-radius:99px;
+  font-size:.95rem;transition:.35s cubic-bezier(.3,1.6,.4,1);z-index:20}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+@media (max-width:1020px){
+  .stage{grid-template-columns:1fr}
+  .recipe{grid-template-columns:1fr}
+  .recipe .head{position:static}
+  .strip{grid-template-columns:1fr;gap:22px}
+  .verb{writing-mode:horizontal-tb;transform:none}
+  .canvas{max-width:520px;margin:0 auto}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.01s!important}
+}
+</style>
+</head>
+<body>
+<div class="bg"></div><div class="grain"></div><div class="motes" id="motes"></div>
+
+<div class="wrap">
+  <header class="top">
+    <a class="mark" href="#" style="text-decoration:none;color:inherit">
+      <svg viewBox="-12 -12 24 24"><g class="pw">
+        <ellipse cx="0" cy="3.5" rx="6.2" ry="5.2"/><circle cx="-6.6" cy="-3.6" r="2.7"/>
+        <circle cx="-2.3" cy="-7.2" r="2.9"/><circle cx="2.3" cy="-7.2" r="2.9"/><circle cx="6.6" cy="-3.6" r="2.7"/>
+      </g></svg>
+      <span>Mochi Studio<small>pure svg, no pixels</small></span>
+    </a>
+    <nav class="top-nav">
+      <a href="#layers">layers</a><a href="#palette">palette</a><a href="#recipe">recipe</a>
+      <button class="nightbtn" id="nightBtn"><span class="orb"></span><span id="nightLbl">night</span></button>
+    </nav>
+  </header>
+
+  <main class="stage">
+    <!-- ====== ARTBOARD FIRST: the cat is the point ====== -->
+    <section class="artboard reveal" id="artboard">
+      <div class="board-head">
+        <span class="dots"><i></i><i></i><i></i></span>
+        mochi.svg
+        <span class="dims" id="dims">420 × 440</span>
+      </div>
+
+      <div class="canvas" id="canvas">
+        <svg id="catSvg" viewBox="0 0 420 440" role="img" aria-labelledby="catTitle catDesc">
+          <title id="catTitle">Mochi, a cute ginger tabby cat drawn entirely in SVG</title>
+          <desc id="catDesc">A chibi-style ginger tabby sitting in front of a window with string lights, a plant and a mug.</desc>
+          <defs>
+            <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop class="s1" offset="0"/><stop class="s2" offset=".52"/><stop class="s3" offset="1"/>
+            </linearGradient>
+            <radialGradient id="glowGrad" cx=".5" cy=".5" r=".5">
+              <stop class="g1" offset="0"/><stop class="g2" offset="1"/>
+            </radialGradient>
+            <linearGradient id="floorGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop class="f1" offset="0"/><stop class="f2" offset="1"/>
+            </linearGradient>
+            <g id="pawGlyph">
+              <ellipse cx="0" cy="3.5" rx="6.2" ry="5.2"/><circle cx="-6.6" cy="-3.6" r="2.7"/>
+              <circle cx="-2.3" cy="-7.2" r="2.9"/><circle cx="2.3" cy="-7.2" r="2.9"/><circle cx="6.6" cy="-3.6" r="2.7"/>
+            </g>
+            <path id="heartGlyph" d="M0 8 C-9 1 -9 -7 -4.5 -7 C-1.6 -7 0 -4.5 0 -3.4 C0 -4.5 1.6 -7 4.5 -7 C9 -7 9 1 0 8 Z"/>
+          </defs>
+
+          <!-- ===== scene ===== -->
+          <g id="scene">
+            <rect class="sky" width="420" height="440"/>
+            <g class="stars">
+              <circle cx="34" cy="52" r="1.7"/><circle cx="78" cy="26" r="1.3"/><circle cx="130" cy="46" r="1.5"/>
+              <circle cx="196" cy="22" r="1.2"/><circle cx="268" cy="40" r="1.6"/><circle cx="366" cy="30" r="1.4"/>
+              <circle cx="392" cy="128" r="1.6"/><circle cx="58" cy="130" r="1.2"/><circle cx="112" cy="98" r="1.4"/>
+              <circle cx="330" cy="176" r="1.2"/><circle cx="24" cy="200" r="1.5"/>
+            </g>
+            <circle class="glow" cx="212" cy="196" r="176"/>
+            <circle class="sun" cx="330" cy="112" r="26"/>
+            <g class="moon"><circle cx="330" cy="112" r="20"/>
+              <circle cx="323" cy="106" r="4" fill="#0002" /><circle cx="336" cy="119" r="3" fill="#0002"/></g>
+            <path class="hill" d="M-10 330 C 40 268 108 292 132 330 Z"/>
+            <path class="hill" d="M300 332 C 330 276 392 282 430 336 Z"/>
+            <path class="floor" d="M-4 336 C 96 320 322 320 424 336 L424 440 L-4 440 Z"/>
+            <ellipse class="shadow" cx="212" cy="352" rx="120" ry="15"/>
+
+            <!-- string lights -->
+            <g id="lights">
+              <path class="wire" d="M-8 38 Q 210 94 428 38"/>
+              <circle class="bulb a" cx="42"  cy="53"  r="5.4" style="animation-delay:0s"/>
+              <circle class="bulb b" cx="84"  cy="60"  r="5.4" style="animation-delay:.4s"/>
+              <circle class="bulb c" cx="126" cy="66"  r="5.4" style="animation-delay:.8s"/>
+              <circle class="bulb d" cx="168" cy="69"  r="5.4" style="animation-delay:1.2s"/>
+              <circle class="bulb a" cx="210" cy="70"  r="5.4" style="animation-delay:1.6s"/>
+              <circle class="bulb b" cx="252" cy="69"  r="5.4" style="animation-delay:2s"/>
+              <circle class="bulb c" cx="294" cy="66"  r="5.4" style="animation-delay:2.4s"/>
+              <circle class="bulb d" cx="336" cy="60"  r="5.4" style="animation-delay:2.8s"/>
+              <circle class="bulb a" cx="378" cy="53"  r="5.4" style="animation-delay:3.2s"/>
+            </g>
+
+            <!-- plant -->
+            <g id="plant">
+              <path class="leaf" d="M56 330 C 30 312 28 280 46 266 C 60 284 62 314 56 330 Z"/>
+              <path class="leaf" d="M58 330 C 82 314 88 286 74 272 C 60 290 54 314 58 330 Z" style="opacity:.85"/>
+              <path class="leaf" d="M57 331 C 50 300 54 272 62 258 C 70 278 66 308 57 331 Z" style="opacity:.7"/>
+              <path class="pot" d="M28 328 H86 L79 372 a6 6 0 0 1 -6 5 H41 a6 6 0 0 1 -6 -5 Z"/>
+              <path class="pot2" d="M31 340 H83 L82 349 H32 Z"/>
+            </g>
+            <!-- mug -->
+            <g id="mug">
+              <path class="steam" d="M352 300 c -6 -8 6 -12 0 -22"/>
+              <path class="steam" d="M366 302 c -6 -8 6 -14 0 -24" style="animation-delay:1.2s"/>
+              <path class="mug" d="M340 314 h40 v30 a10 10 0 0 1 -10 10 h-20 a10 10 0 0 1 -10 -10 Z"/>
+              <path class="mug" d="M380 322 c 12 0 12 18 0 18"/>
+              <path class="pot2" d="M342 336 h36 v12 a10 10 0 0 1 -10 10 h-16 a10 10 0 0 1 -10 -10 Z" style="opacity:.18"/>
+            </g>
+
+            <!-- ===== THE CAT ===== -->
+            <g id="cat">
+              <!-- tail (behind) -->
+              <g id="tail" class="part">
+                <path class="tail-o" d="M283 318 C 331 320 351 272 331 236 C 321 218 301 216 295 231"/>
+                <path class="tail-f" d="M283 318 C 331 320 351 272 331 236 C 321 218 301 216 295 231"/>
+                <path class="tail-s" d="M283 318 C 331 320 351 272 331 236 C 321 218 301 216 295 231"/>
+              </g>
+
+              <g id="body" class="part">
+                <path class="fur" d="M150 212 C 128 252 120 306 136 330 C 152 352 272 352 288 330 C 304 306 294 252 272 212 Z"/>
+                <path class="cream" d="M211 238 C 193 250 186 282 193 308 C 199 328 224 328 230 308 C 237 282 229 250 211 238 Z"/>
+                <g id="bodyStripes" class="part">
+                  <path class="stripe" stroke-width="9" d="M150 258 C 162 264 165 278 157 290"/>
+                  <path class="stripe" stroke-width="8" d="M143 288 C 154 292 158 302 152 312"/>
+                  <path class="stripe" stroke-width="9" d="M273 258 C 261 264 258 278 266 290"/>
+                  <path class="stripe" stroke-width="8" d="M280 288 C 269 292 265 302 271 312"/>
+                </g>
+                <g id="paws" class="part">
+                  <ellipse class="cream" cx="190" cy="340" rx="25" ry="15"/>
+                  <ellipse class="cream" cx="232" cy="340" rx="25" ry="15"/>
+                  <path class="line" stroke-width="2.4" d="M186 332 v11 M197 334 v9 M226 334 v9 M237 332 v11"/>
+                </g>
+              </g>
+
+              <g id="head" class="part">
+                <!-- ears behind head -->
+                <g id="ears" class="part">
+                  <g class="earL">
+                    <path class="fur" d="M148 120 C 137 86 131 58 138 52 C 146 46 173 74 191 101 Z"/>
+                    <path class="earin" d="M154 112 C 147 88 144 70 148 66 C 154 64 168 84 178 102 Z"/>
+                  </g>
+                  <g class="earR">
+                    <path class="fur" d="M274 120 C 285 86 291 58 284 52 C 276 46 249 74 231 101 Z"/>
+                    <path class="earin" d="M268 112 C 275 88 278 70 274 66 C 268 64 254 84 244 102 Z"/>
+                  </g>
+                </g>
+                <!-- head tuft behind -->
+                <path class="furfill" d="M200 106 C 196 86 202 74 210 68 C 210 82 216 92 224 96 C 216 100 208 102 200 106 Z"/>
+                <!-- head -->
+                <path id="headShape" class="part fur" d="M211 96 C 256 96 293 121 293 163 C 293 188 286 202 278 212
+                         C 269 227 256 237 242 241 C 232 247 221 249 211 249 C 201 249 190 247 180 241
+                         C 166 237 153 227 144 212 C 136 202 129 188 129 163 C 129 121 166 96 211 96 Z"/>
+                <!-- forehead stripes -->
+                <g id="stripes" class="part">
+                  <path class="stripe" stroke-width="7" d="M211 104 C 213 116 212 126 211 134"/>
+                  <path class="stripe" stroke-width="6.4" d="M187 112 C 187 122 188 130 190 138"/>
+                  <path class="stripe" stroke-width="6.4" d="M235 112 C 235 122 234 130 232 138"/>
+                  <path class="stripe" stroke-width="5.6" d="M148 148 C 154 154 156 162 155 170"/>
+                  <path class="stripe" stroke-width="5.6" d="M274 148 C 268 154 266 162 267 170"/>
+                </g>
+                <g id="blush" class="part">
+                  <ellipse class="blush" cx="160" cy="196" rx="16" ry="9"/>
+                  <ellipse class="blush" cx="262" cy="196" rx="16" ry="9"/>
+                </g>
+                <!-- eyes -->
+                <g id="eyes" class="part">
+                  <g class="eye" style="transform-origin:179px 168px">
+                    <ellipse class="eyeball" cx="179" cy="168" rx="17" ry="20.5"/>
+                    <path class="iris" d="M166 176 a14 15 0 0 0 26 0 z"/>
+                    <circle class="shine" cx="173" cy="159" r="6.6"/>
+                    <circle class="shine" cx="185" cy="177" r="3.2"/>
+                  </g>
+                  <g class="eye" style="transform-origin:243px 168px">
+                    <ellipse class="eyeball" cx="243" cy="168" rx="17" ry="20.5"/>
+                    <path class="iris" d="M230 176 a14 15 0 0 0 26 0 z"/>
+                    <circle class="shine" cx="237" cy="159" r="6.6"/>
+                    <circle class="shine" cx="249" cy="177" r="3.2"/>
+                  </g>
+                  <g class="happy">
+                    <path d="M164 172 q 15 -16 30 0"/><path d="M228 172 q 15 -16 30 0"/>
+                  </g>
+                </g>
+                <!-- muzzle -->
+                <g id="muzzle">
+                  <ellipse class="cream" cx="195" cy="199" rx="19" ry="14"/>
+                  <ellipse class="cream" cx="227" cy="199" rx="19" ry="14"/>
+                  <path class="nose" d="M200 182 C 205 178 217 178 222 182 C 219 192 214 196 211 197 C 208 196 203 192 200 182 Z"/>
+                  <path class="mouth" d="M211 197 v4 M211 201 q -9 9 -17 2 M211 201 q 9 9 17 2"/>
+                </g>
+                <g id="whiskers" class="part">
+                  <path class="whisker" d="M152 186 C 124 179 110 175 97 168"/>
+                  <path class="whisker" d="M150 198 C 122 198 107 201 94 205"/>
+                  <path class="whisker" d="M152 209 C 128 217 116 226 106 235"/>
+                  <path class="whisker" d="M270 186 C 298 179 312 175 325 168"/>
+                  <path class="whisker" d="M272 198 C 300 198 315 201 328 205"/>
+                  <path class="whisker" d="M270 209 C 294 217 306 226 316 235"/>
+                </g>
+                <!-- purr marks -->
+                <g class="purr"><path d="M100 120 c -7 6 -7 12 0 18"/><path d="M90 112 c -12 11 -12 25 0 35"/></g>
+                <g class="purr"><path d="M322 120 c 7 6 7 12 0 18"/><path d="M332 112 c 12 11 12 25 0 35"/></g>
+              </g>
+            </g>
+
+            <!-- treat -->
+            <g id="treat">
+              <path class="line" stroke-width="2" d="M300 0 C 300 40 300 96 302 120"/>
+              <g transform="translate(302,120)">
+                <path fill="#7ea98b" stroke="var(--line)" stroke-width="3" d="M0 0 C 10 -11 28 -11 37 0 C 28 11 10 11 0 0 Z"/>
+                <path fill="#7ea98b" stroke="var(--line)" stroke-width="3" d="M-1 0 L-14 -10 V10 Z"/>
+                <circle cx="26" cy="-2.5" r="2.6" fill="var(--line)"/>
+              </g>
+            </g>
+
+            <g id="zzz"><text x="284" y="106" font-size="20">z</text><text x="296" y="92" font-size="26">z</text><text x="310" y="76" font-size="32">Z</text></g>
+
+            <g id="selbox"><rect class="box" x="0" y="0" width="0" height="0" rx="4"/>
+              <rect class="h" x="0" y="0"/><rect class="h" x="0" y="0"/><rect class="h" x="0" y="0"/><rect class="h" x="0" y="0"/>
+            </g>
+            <g id="fx"></g>
+            <g id="stamps"></g>
+          </g>
+        </svg>
+
+        <div class="bubble" id="bubble">Meow!</div>
+        <span class="crop tl"></span><span class="crop tr"></span><span class="crop bl"></span><span class="crop br"></span>
+      </div>
+      <div class="ruler"></div>
+      <figcaption class="hint"><b>Hover</b> to be looked at · <b>click</b> to leave a paw print · <b>blink</b> is free</figcaption>
+    </section>
+
+    <!-- ====== PANEL ====== -->
+    <aside class="reveal" style="transition-delay:.12s">
+      <p class="eyebrow">SVG illustration · 0 raster bytes</p>
+      <h1>Mochi<span class="dot">.</span><span class="tag">v1.0</span></h1>
+      <p class="sub">Sits still at <em>any</em> resolution, purrs at 60fps.</p>
+      <p class="lede">Every whisker is a bézier. The tail rings are just a <strong>dashed stroke</strong> following the same curve. Nothing here is a picture of a cat — it <strong>is</strong> a cat, described in geometry, and it responds the moment you touch it.</p>
+
+      <div class="controls">
+        <button class="btn pri" data-act="meow">Meow!<span class="kbd">M</span></button>
+        <button class="btn sun" data-act="boop">Boop the nose<span class="kbd">B</span></button>
+        <button class="btn sage" data-act="treat">Treat<span class="kbd">T</span></button>
+        <button class="btn" data-act="nap">Nap time<span class="kbd">N</span></button>
+      </div>
+
+      <div class="layers" id="layers">
+        <h3>Layer stack <span>hover to inspect ↗</span></h3>
+        <div class="layer" data-target="ears" style="--c:#f2a2a8"><i></i><b>Ears</b><code>&lt;path&gt; ×4</code></div>
+        <div class="layer" data-target="headShape" style="--c:#f8d9a8"><i></i><b>Head &amp; cheeks</b><code>&lt;path&gt; ×1</code></div>
+        <div class="layer" data-target="eyes" style="--c:#8fbf9f"><i></i><b>Eyes</b><code>&lt;ellipse&gt; ×2</code></div>
+        <div class="layer" data-target="whiskers" style="--c:#9fb5b2"><i></i><b>Whiskers</b><code>&lt;path&gt; ×6</code></div>
+        <div class="layer" data-target="stripes bodyStripes" style="--c:#e0a467"><i></i><b>Tabby stripes</b><code>stroke-dasharray</code></div>
+        <div class="layer" data-target="tail" style="--c:#e0a467"><i></i><b>Tail</b><code>3 stacked strokes</code></div>
+        <div class="layer" data-target="paws" style="--c:#fff8ec"><i></i><b>Paws</b><code>&lt;ellipse&gt; ×2</code></div>
+        <div class="layer" data-target="blush" style="--c:#f2949c"><i></i><b>Blush</b><code>opacity .55</code></div>
+        <div class="layer" data-target="lights" style="--c:#f4a95d"><i></i><b>String lights</b><code>quadratic bézier</code></div>
+      </div>
+    </aside>
+  </main>
+
+  <section class="strip reveal" id="palette">
+    <div class="stats">
+      <div class="stat"><b>420×440</b><span>viewBox</span></div>
+      <div class="stat"><b>61</b><span>shapes</span></div>
+      <div class="stat"><b>9</b><span>layers</span></div>
+      <div class="stat"><b>0</b><span>jpgs hurt</span></div>
+    </div>
+    <div class="swatches">
+      <span class="sw"><em style="background:#f8d9a8"></em>#F8D9A8</span>
+      <span class="sw"><em style="background:#eec28c"></em>#EEC28C</span>
+      <span class="sw"><em style="background:#e0a467"></em>#E0A467</span>
+      <span class="sw"><em style="background:#fff8ec"></em>#FFF8EC</span>
+      <span class="sw"><em style="background:#ec7b86"></em>#EC7B86</span>
+      <span class="sw"><em style="background:#7ea98b"></em>#7EA98B</span>
+      <span class="sw"><em style="background:#f4a95d"></em>#F4A95D</span>
+      <span class="sw"><em style="background:#4a2f21"></em>#4A2F21</span>
+      <span class="sw"><em style="background:#1c2f33"></em>#1C2F33</span>
+    </div>
+    <span class="verb">meow × ∞</span>
+  </section>
+
+  <section class="recipe" id="recipe">
+    <div class="head reveal">
+      <p class="eyebrow">How she was drawn</p>
+      <h2>Five steps,<br>one cat.</h2>
+      <p>No tracing, no templates — just a mental picture of a very round animal and a lot of curve handles.</p>
+    </div>
+    <ol class="steps">
+      <li class="reveal"><div><h4>Start with the head circle</h4>
+        <p>An ellipse at <code>cx 211 cy 168</code>, then nudge the chin inward. Chibi cats live or die by head-to-body ratio: hers is roughly 1 : 1.2.</p></div></li>
+      <li class="reveal"><div><h4>Ears go <em>behind</em> the head</h4>
+        <p>Drawn first, so the head's fill hides their inner outline. One less path to fight with, and the joint stays perfectly clean.</p></div></li>
+      <li class="reveal"><div><h4>Stripes are an illusion</h4>
+        <p>The tail is the same path stroked three times: wide ink, fur-width fill, then fur-dark with <code>stroke-dasharray="9 31"</code>. The dashes become rings.</p></div></li>
+      <li class="reveal"><div><h4>Face is stacked geometry</h4>
+        <p>Two cheek ellipses, a rounded triangle nose, and one path for the <code>w</code> mouth. Blinking is just <code>scaleY(.08)</code> on a group with a set <code>transform-origin</code>.</p></div></li>
+      <li class="reveal"><div><h4>Then give it a pulse</h4>
+        <p>Breathing scale on the body, a slow tail rotation, staggered ear twitches, and pupils that follow the cursor. Stillness is what makes it look dead.</p></div></li>
+    </ol>
+  </section>
+
+  <footer class="reveal">
+    <b>Mochi</b> · drawn with paths, arcs and one quadratic curve · toggle <b>night</b> for the moon · keyboard: M B T N
+  </footer>
+</div>
+
+<div class="ribbon"><div class="track" id="track"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const svg = document.getElementById('catSvg'),
+      canvas = document.getElementById('canvas'),
+      head = document.getElementById('head'),
+      eyes = document.getElementById('eyes'),
+      fx = document.getElementById('fx'),
+      stamps = document.getElementById('stamps'),
+      bubble = document.getElementById('bubble'),
+      selbox = document.getElementById('selbox'),
+      toast = document.getElementById('toast');
+const NS='http://www.w3.org/2000/svg';
+const rm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---- dust motes ---- */
+const motes=document.getElementById('motes');
+for(let i=0;i<18;i++){
+  const m=document.createElement('span'); m.className='mote';
+  const s=2+Math.random()*5;
+  m.style.cssText=`left:${Math.random()*100}%;width:${s}px;height:${s}px;
+    animation-duration:${16+Math.random()*20}s;animation-delay:${-Math.random()*30}s;
+    --dx:${(Math.random()*120-60).toFixed(0)}px;filter:blur(${Math.random()<.4?1:0}px)`;
+  motes.appendChild(m);
+}
+
+/* ---- ribbon marquee ---- */
+const words=['meow','purrrrr','<i>🐾</i>','100% vector','nyaa~','<i>♥</i>','no pixels were harmed','prrt','boop'];
+document.getElementById('track').innerHTML =
+  [...words,...words,...words,...words].map(w=>`<span>${w}</span>`).join('');
+
+/* ---- pointer tracking: head tilt + pupils ---- */
+let raf=null, tx=0, ty=0;
+canvas.addEventListener('pointermove', e=>{
+  if(svg.classList.contains('nap')) return;
+  const r=canvas.getBoundingClientRect();
+  const nx=((e.clientX-r.left)/r.width-.5)*2, ny=((e.clientY-r.top)/r.height-.5)*2;
+  tx=Math.max(-1,Math.min(1,nx)); ty=Math.max(-1,Math.min(1,ny));
+  if(!raf) raf=requestAnimationFrame(apply);
+});
+canvas.addEventListener('pointerleave',()=>{ tx=0;ty=0; if(!raf) raf=requestAnimationFrame(apply); });
+function apply(){
+  raf=null;
+  head.style.transform=`rotate(${(tx*3.4).toFixed(2)}deg) translate(${(tx*4).toFixed(1)}px, ${(ty*2.6).toFixed(1)}px)`;
+  eyes.style.transform=`translate(${(tx*3.2).toFixed(1)}px, ${(ty*2.4).toFixed(1)}px)`;
+}
+
+/* ---- blinking ---- */
+function blinkLoop(){
+  setTimeout(()=>{
+    if(!svg.classList.contains('nap')&&!svg.classList.contains('happy')){
+      svg.classList.add('blink');
+      setTimeout(()=>svg.classList.remove('blink'),130);
+    }
+    blinkLoop();
+  }, 2400+Math.random()*3400);
+}
+if(!rm) blinkLoop();
+
+/* ---- toast ---- */
+let tt; function say(msg){ toast.textContent=msg; toast.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>toast.classList.remove('on'),1700); }
+
+/* ---- effects ---- */
+const SOUNDS=['Meow!','Mrrp?','Purr~','Mrow!!','Nya~','Prrt.'];
+function meow(){
+  bubble.textContent=SOUNDS[Math.random()*SOUNDS.length|0];
+  bubble.classList.remove('show'); void bubble.offsetWidth; bubble.classList.add('show');
+  svg.classList.add('hop'); setTimeout(()=>svg.classList.remove('hop'),300);
+  svg.classList.add('zoomies'); setTimeout(()=>svg.classList.remove('zoomies'),1400);
+}
+function hearts(n=4){
+  const cols=['#e06a72','#f4a95d','#8f7fb8','#7ea98b'];
+  for(let i=0;i<n;i++){
+    const g=document.createElementNS(NS,'g');
+    g.setAttribute('class','pop');
+    g.style.setProperty('--r',(Math.random()*40-20)+'deg');
+    g.style.animationDelay=(i*150)+'ms';
+    const u=document.createElementNS(NS,'use');
+    u.setAttribute('href','#heartGlyph');
+    u.setAttribute('transform',`translate(${200+Math.random()*70-35},${100+Math.random()*30}) scale(${(.7+Math.random()*.8).toFixed(2)})`);
+    u.setAttribute('fill',cols[i%cols.length]);
+    g.appendChild(u); fx.appendChild(g);
+    setTimeout(()=>g.remove(),2100);
+  }
+}
+function boop(){
+  svg.classList.add('boop','wiggle'); hearts(3);
+  say('nose is warm. cat is dignified.');
+  setTimeout(()=>svg.classList.remove('boop','wiggle'),650);
+}
+function treat(){
+  if(svg.classList.contains('nap')) wake();
+  svg.classList.add('treat','alert');
+  say('the fish has arrived');
+  setTimeout(()=>{ svg.classList.remove('alert'); svg.classList.add('happy'); meow(); },700);
+  setTimeout(()=>{ svg.classList.remove('treat'); },2600);
+  setTimeout(()=>{ svg.classList.remove('happy'); },3400);
+}
+function nap(){
+  if(svg.classList.contains('nap')) return wake();
+  svg.classList.add('nap'); svg.classList.remove('blink'); document.documentElement.classList.add('night');
+  document.getElementById('nightLbl').textContent='morning';
+  say('shhh. mochi is buffering…');
+}
+function wake(){
+  svg.classList.remove('nap');
+  document.documentElement.classList.remove('night');
+  document.getElementById('nightLbl').textContent='night';
+  say('*stretch* hi again');
+}
+document.querySelectorAll('[data-act]').forEach(b=>b.addEventListener('click',()=>({meow,treat,boop,nap})[b.dataset.act]()));
+
+/* ---- night toggle ---- */
+document.getElementById('nightBtn').addEventListener('click',()=>{
+  const night=document.documentElement.classList.toggle('night');
+  document.getElementById('nightLbl').textContent=night?'morning':'night';
+  if(night) svg.classList.remove('nap'); else say('the sun is back');
+});
+
+/* ---- click: paw stamp + meow ---- */
+canvas.addEventListener('click', e=>{
+  const r=svg.getBoundingClientRect(), vb=svg.viewBox.baseVal, k=vb.width/r.width;
+  const x=(e.clientX-r.left)*k, y=(e.clientY-r.top)*k;
+  if(y>vb.height-6) return;
+  const u=document.createElementNS(NS,'use');
+  u.setAttribute('href','#pawGlyph'); u.setAttribute('class','stamp');
+  u.setAttribute('transform',`translate(${x.toFixed(1)},${y.toFixed(1)}) scale(.9)`);
+  u.style.setProperty('--rot',(Math.random()*50-25).toFixed(0)+'deg');
+  stamps.appendChild(u);
+  while(stamps.children.length>14) stamps.firstChild.remove();
+  svg.classList.add('hop'); setTimeout(()=>svg.classList.remove('hop'),300);
+  hearts(2);
+});
+
+/* ---- layer inspector: marching-ants bbox ---- */
+function userBox(el){
+  const r=el.getBoundingClientRect(), s=svg.getBoundingClientRect(), vb=svg.viewBox.baseVal;
+  const k=vb.width/s.width;
+  return {x:(r.left-s.left)*k, y:(r.top-s.top)*k, w:r.width*k, h:r.height*k};
+}
+const hs=selbox.querySelectorAll('rect.h');
+document.querySelectorAll('.layer').forEach(row=>{
+  const show=()=>{
+    const ids=row.dataset.target.split(' ');
+    let b=null;
+    ids.forEach(id=>{
+      const el=document.getElementById(id); if(!el) return;
+      const r=userBox(el);
+      b = b ? {x:Math.min(b.x,r.x),y:Math.min(b.y,r.y),
+               w:Math.max(b.x+b.w,r.x+r.w)-Math.min(b.x,r.x),
+               h:Math.max(b.y+b.h,r.y+r.h)-Math.min(b.y,r.y)} : r;
+    });
+    if(!b) return;
+    const p=9, box=selbox.querySelector('rect.box');
+    box.setAttribute('x',b.x-p);box.setAttribute('y',b.y-p);
+    box.setAttribute('width',b.w+p*2);box.setAttribute('height',b.h+p*2);
+    const pts=[[b.x-p,b.y-p],[b.x+b.w+p-7,b.y-p],[b.x-p,b.y+b.h+p-7],[b.x+b.w+p-7,b.y+b.h+p-7]];
+    hs.forEach((h,i)=>{h.setAttribute('x',pts[i][0]);h.setAttribute('y',pts[i][1]);});
+    selbox.classList.add('on');
+    ids.forEach(id=>{const el=document.getElementById(id); if(el) el.style.filter='drop-shadow(0 0 7px rgba(224,106,114,.9))';});
+  };
+  const hide=()=>{
+    selbox.classList.remove('on');
+    row.dataset.target.split(' ').forEach(id=>{const el=document.getElementById(id); if(el) el.style.filter='';});
+  };
+  row.addEventListener('mouseenter',show); row.addEventListener('mouseleave',hide);
+  row.addEventListener('focus',show); row.addEventListener('blur',hide);
+  row.tabIndex=0;
+});
+
+/* ---- keyboard ---- */
+addEventListener('keydown',e=>{
+  const k=e.key.toLowerCase();
+  if(k==='m')meow(); else if(k==='b')boop(); else if(k==='t')treat();
+  else if(k==='n')nap(); else if(k==='l')document.getElementById('layers').scrollIntoView({behavior:'smooth',block:'center'});
+});
+
+/* ---- hover purrs hearts occasionally ---- */
+let pt;
+canvas.addEventListener('pointerenter',()=>{
+  pt=setInterval(()=>{ if(!rm&&!svg.classList.contains('nap')&&Math.random()<.4) hearts(1); },2600);
+});
+canvas.addEventListener('pointerleave',()=>{clearInterval(pt);selbox.classList.remove('on');});
+
+/* ---- scroll reveal ---- */
+const io=new IntersectionObserver(es=>es.forEach(en=>{ if(en.isIntersecting){en.target.classList.add('in');io.unobserve(en.target);} }),{threshold:.15});
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+
+/* ---- dims readout on resize ---- */
+const dims=document.getElementById('dims');
+const setDims=()=>{const r=canvas.getBoundingClientRect();dims.textContent=`420 × 440 → ${Math.round(r.width)}px`;};
+setDims(); addEventListener('resize',setDims);
+
+/* welcome */
+setTimeout(()=>{hearts(3);},1200);
+</script>
+</body>
+</html>

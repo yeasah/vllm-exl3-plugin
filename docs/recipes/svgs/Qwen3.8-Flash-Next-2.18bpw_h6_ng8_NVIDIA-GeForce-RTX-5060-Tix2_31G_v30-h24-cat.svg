@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 300" width="360" height="300" role="img" aria-label="A cute cat">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fff9fd"/>
+      <stop offset="100%" stop-color="#f0e5ff"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="360" height="300" rx="24" fill="url(#bg)"/>
+
+  <g fill="#ffd6e8" opacity="0.9">
+    <circle cx="50" cy="40" r="6"/>
+    <circle cx="60" cy="50" r="3"/>
+    <circle cx="310" cy="220" r="6"/>
+    <circle cx="300" cy="232" r="3"/>
+  </g>
+
+  <ellipse cx="180" cy="252" rx="98" ry="14" fill="#d6cde9" opacity="0.65"/>
+
+  <!-- Tail -->
+  <path d="M256 184 C292 170 306 132 278 104 C292 134 268 158 248 172 Z"
+        fill="#e6d8fb" stroke="#b9a4e4" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- Body -->
+  <ellipse cx="180" cy="178" rx="92" ry="58" fill="#f6ecff" stroke="#b9a4e4" stroke-width="4"/>
+  <ellipse cx="180" cy="188" rx="48" ry="32" fill="#fff9ff"/>
+
+  <!-- Paws -->
+  <g fill="#fff9ff" stroke="#b9a4e4" stroke-width="3.5">
+    <ellipse cx="138" cy="214" rx="22" ry="14"/>
+    <ellipse cx="222" cy="214" rx="22" ry="14"/>
+  </g>
+
+  <!-- Ears -->
+  <path d="M132 86 C126 55 146 39 162 70 C148 76 138 83 132 86 Z" fill="#f6ecff" stroke="#b9a4e4" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M228 86 C234 55 214 39 198 70 C212 76 222 83 228 86 Z" fill="#f6ecff" stroke="#b9a4e4" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M138 82 C135 63 146 54 156 70 C147 75 141 79 138 82 Z" fill="#ffc2da"/>
+  <path d="M222 82 C225 63 214 54 204 70 C213 75 219 79 222 82 Z" fill="#ffc2da"/>
+
+  <!-- Head -->
+  <ellipse cx="180" cy="114" rx="60" ry="54" fill="#fff9ff" stroke="#b9a4e4" stroke-width="4"/>
+
+  <!-- Eyes -->
+  <g>
+    <ellipse cx="154" cy="109" rx="12" ry="14" fill="#3f405f"/>
+    <ellipse cx="206" cy="109" rx="12" ry="14" fill="#3f405f"/>
+    <circle cx="149" cy="104" r="4.5" fill="#ffffff"/>
+    <circle cx="201" cy="104" r="4.5" fill="#ffffff"/>
+    <circle cx="158" cy="115" r="2" fill="#ffffff" opacity="0.85"/>
+    <circle cx="210" cy="115" r="2" fill="#ffffff" opacity="0.85"/>
+  </g>
+
+  <!-- Blush -->
+  <ellipse cx="135" cy="132" rx="13" ry="6" fill="#ffc2da" opacity="0.75"/>
+  <ellipse cx="225" cy="132" rx="13" ry="6" fill="#ffc2da" opacity="0.75"/>
+
+  <!-- Nose -->
+  <path d="M180 124 C174 124 170 130 171 133 C176 139 184 139 189 133 C190 130 186 124 180 124 Z"
+        fill="#ff7ba6" stroke="#d45f82" stroke-width="2" stroke-linejoin="round"/>
+
+  <!-- Mouth -->
+  <path d="M180 134 C173 146 161 148 155 142" fill="none" stroke="#a38bd8" stroke-width="3" stroke-linecap="round"/>
+  <path d="M180 134 C187 146 199 148 205 142" fill="none" stroke="#a38bd8" stroke-width="3" stroke-linecap="round"/>
+
+  <!-- Whiskers -->
+  <g stroke="#b9a4e4" stroke-width="2.5" stroke-linecap="round" opacity="0.75">
+    <line x1="117" y1="110" x2="145" y2="114"/>
+    <line x1="112" y1="126" x2="142" y2="128"/>
+    <line x1="243" y1="110" x2="215" y2="114"/>
+    <line x1="248" y1="126" x2="218" y2="128"/>
+  </g>
+</svg>

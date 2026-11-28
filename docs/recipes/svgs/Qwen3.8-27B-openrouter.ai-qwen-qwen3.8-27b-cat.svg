@@ -1,0 +1,258 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="800" height="600" viewBox="0 0 800 600">
+  <title>Mr. Marmalade, a cute cat</title>
+  <desc>A round ginger cat sitting at dusk, tail swishing, blinking, with hearts and fireflies.</desc>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@700&amp;family=Nunito:ital,wght@1,700&amp;display=swap');
+    .cap { font-family:'Baloo 2','Trebuchet MS',ui-rounded,sans-serif; }
+    .sub { font-family:'Nunito','Trebuchet MS',sans-serif; }
+  </style>
+
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="80%">
+      <stop offset="0%"  stop-color="#3A7D80"/>
+      <stop offset="45%" stop-color="#22565B"/>
+      <stop offset="100%" stop-color="#0C3236"/>
+    </radialGradient>
+    <radialGradient id="glow">
+      <stop offset="0%"  stop-color="#FFB45C" stop-opacity=".32"/>
+      <stop offset="55%" stop-color="#FFB45C" stop-opacity=".10"/>
+      <stop offset="100%" stop-color="#FFB45C" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bokeh">
+      <stop offset="0%"  stop-color="#FFD98A" stop-opacity=".25"/>
+      <stop offset="100%" stop-color="#FFD98A" stop-opacity="0"/>
+    </radialGradient>
+
+    <path id="heart" d="M 0 -2 C -5 -9 -15 -6 -14 3 C -13 9 -6 13 0 18
+                        C 6 13 13 9 14 3 C 15 -6 5 -9 0 -2 Z"/>
+    <path id="spark" d="M 0 -7 L 2 -2 L 7 0 L 2 2 L 0 7 L -2 2 L -7 0 L -2 -2 Z"/>
+    <g id="paw">
+      <ellipse cx="0" cy="0" rx="6.5" ry="4.5"/>
+      <circle cx="-6" cy="-6.5" r="2.2"/><circle cx="-2" cy="-8.5" r="2.2"/>
+      <circle cx="2"  cy="-8.5" r="2.2"/><circle cx="6"  cy="-6.5" r="2.2"/>
+    </g>
+  </defs>
+
+  <!-- ===================== BACKDROP ===================== -->
+  <rect width="800" height="600" fill="url(#bg)"/>
+  <rect x="0" y="470" width="800" height="130" fill="#0A2D31" opacity=".55"/>
+  <rect x="0" y="470" width="800" height="2" fill="#1E5A5F" opacity=".6"/>
+
+  <!-- drifting bokeh -->
+  <g fill="url(#bokeh)">
+    <circle cx="655" cy="118" r="84">
+      <animateTransform attributeName="transform" type="translate" values="0 0;0 -12;0 0" dur="9s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="138" cy="452" r="66">
+      <animateTransform attributeName="transform" type="translate" values="0 0;0 10;0 0" dur="11s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="700" cy="420" r="48">
+      <animateTransform attributeName="transform" type="translate" values="0 0;-10 0;0 0" dur="8s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+
+  <!-- warm glow behind the cat -->
+  <ellipse cx="400" cy="340" rx="280" ry="230" fill="url(#glow)"/>
+
+  <!-- fireflies -->
+  <g fill="#FFE2A3">
+    <circle cx="150" cy="170" r="2.6"><animate attributeName="opacity" values=".2;.95;.2" dur="2.6s" repeatCount="indefinite"/></circle>
+    <circle cx="672" cy="142" r="3"  ><animate attributeName="opacity" values=".2;1;.2"   dur="3.4s" begin=".5s"  repeatCount="indefinite"/></circle>
+    <circle cx="112" cy="352" r="2.2"><animate attributeName="opacity" values=".15;.8;.15" dur="3s"   begin="1.1s" repeatCount="indefinite"/></circle>
+    <circle cx="700" cy="318" r="2.8"><animate attributeName="opacity" values=".25;1;.25"  dur="2.8s" begin=".8s"  repeatCount="indefinite"/></circle>
+    <circle cx="238" cy="96"  r="2"  >
+      <animate attributeName="opacity" values=".15;.9;.15" dur="3.6s" begin="1.6s" repeatCount="indefinite"/>
+      <animateTransform attributeName="transform" type="translate" values="0 0;6 -10;0 0" dur="7s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="568" cy="74"  r="2.4"><animate attributeName="opacity" values=".2;.85;.2" dur="3.2s" begin=".3s" repeatCount="indefinite"/></circle>
+    <circle cx="60"  cy="240" r="2"  ><animate attributeName="opacity" values=".15;.8;.15" dur="3.8s" begin="2s"   repeatCount="indefinite"/></circle>
+  </g>
+
+  <!-- twinkling sparkles -->
+  <g fill="#FFE7B0">
+    <use xlink:href="#spark" href="#spark" transform="translate(300 138)">
+      <animate attributeName="opacity" values="0;1;0" dur="2.4s" repeatCount="indefinite"/></use>
+    <use xlink:href="#spark" href="#spark" transform="translate(540 300) scale(.8)">
+      <animate attributeName="opacity" values="0;1;0" dur="3s" begin=".9s" repeatCount="indefinite"/></use>
+    <use xlink:href="#spark" href="#spark" transform="translate(575 160) scale(.65)">
+      <animate attributeName="opacity" values="0;.9;0" dur="2.8s" begin="1.7s" repeatCount="indefinite"/></use>
+  </g>
+
+  <!-- little paw prints, where he came from -->
+  <use xlink:href="#paw" href="#paw" transform="translate(238 522) rotate(-15)" fill="#FFF6E6" opacity=".16"/>
+  <use xlink:href="#paw" href="#paw" transform="translate(190 540) rotate(-8)"  fill="#FFF6E6" opacity=".13"/>
+
+  <!-- ground shadow (squashes with the breathing) -->
+  <ellipse cx="400" cy="506" rx="132" ry="17" fill="#052024" opacity=".55">
+    <animate attributeName="rx" values="132;122;132" keyTimes="0;.5;1" calcMode="spline"
+             keySplines=".45 0 .55 1;.45 0 .55 1" dur="4.6s" repeatCount="indefinite"/>
+    <animate attributeName="opacity" values=".55;.45;.55" keyTimes="0;.5;1" calcMode="spline"
+             keySplines=".45 0 .55 1;.45 0 .55 1" dur="4.6s" repeatCount="indefinite"/>
+  </ellipse>
+
+  <!-- ===================== THE CAT ===================== -->
+  <g>
+    <animateTransform attributeName="transform" type="translate" values="0 0;0 -5;0 0"
+                      keyTimes="0;.5;1" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"
+                      dur="4.6s" repeatCount="indefinite"/>
+
+    <!-- tail (behind body), swishing -->
+    <g>
+      <animateTransform attributeName="transform" type="rotate" values="-5 490 450;9 490 450;-5 490 450"
+                        keyTimes="0;.5;1" calcMode="spline" keySplines=".42 0 .58 1;.42 0 .58 1"
+                        dur="3.2s" repeatCount="indefinite"/>
+      <path d="M 490 450 C 570 462 610 414 596 344" fill="none" stroke="#F49B45" stroke-width="36" stroke-linecap="round"/>
+      <path d="M 524 456 q 12 -4 20 -14" fill="none" stroke="#D97B2E" stroke-width="7" stroke-linecap="round" opacity=".8"/>
+      <path d="M 588 424 q 8 -12 6 -26"   fill="none" stroke="#D97B2E" stroke-width="7" stroke-linecap="round" opacity=".8"/>
+      <circle cx="596" cy="344" r="18" fill="#FFF1DC"/>
+    </g>
+
+    <!-- body -->
+    <ellipse cx="400" cy="408" rx="114" ry="96" fill="#F49B45"/>
+    <g fill="none" stroke="#D97B2E" stroke-width="8" stroke-linecap="round" opacity=".85">
+      <path d="M 302 380 Q 288 404 296 430"/>
+      <path d="M 322 360 Q 312 380 316 398"/>
+      <path d="M 498 380 Q 512 404 504 430"/>
+      <path d="M 478 360 Q 488 380 484 398"/>
+    </g>
+    <ellipse cx="400" cy="430" rx="60" ry="74" fill="#FFF1DC"/>
+
+    <!-- front legs + paws -->
+    <rect x="350" y="420" width="42" height="82" rx="21" fill="#F49B45"/>
+    <rect x="408" y="420" width="42" height="82" rx="21" fill="#F49B45"/>
+    <ellipse cx="371" cy="498" rx="23" ry="14" fill="#FFF1DC"/>
+    <ellipse cx="429" cy="498" rx="23" ry="14" fill="#FFF1DC"/>
+    <g stroke="#DE9E5B" stroke-width="2.5" stroke-linecap="round">
+      <path d="M 364 492 v 10"/><path d="M 378 492 v 10"/>
+      <path d="M 422 492 v 10"/><path d="M 436 492 v 10"/>
+    </g>
+
+    <!-- ears (behind head) with occasional twitches -->
+    <g>
+      <animateTransform attributeName="transform" type="rotate"
+                        values="0 354 196;0 354 196;7 354 196;-3 354 196;0 354 196;0 354 196"
+                        keyTimes="0;.34;.38;.43;.48;1" dur="7.4s" repeatCount="indefinite"/>
+      <path d="M 314 214 C 300 168 293 128 300 102 C 303 92 312 88 320 94
+               C 352 118 380 144 394 170 C 366 182 338 197 314 214 Z" fill="#F49B45"/>
+      <path d="M 328 196 C 318 162 314 134 320 114 C 322 108 328 106 333 110
+               C 356 128 376 148 386 166 C 366 175 346 186 328 196 Z" fill="#F794B4"/>
+    </g>
+    <g>
+      <animateTransform attributeName="transform" type="rotate"
+                        values="0 446 196;0 446 196;-9 446 196;4 446 196;-2 446 196;0 446 196;0 446 196"
+                        keyTimes="0;.72;.76;.8;.85;.89;1" dur="5.6s" repeatCount="indefinite"/>
+      <path d="M 486 214 C 500 168 507 128 500 102 C 497 92 488 88 480 94
+               C 448 118 420 144 406 170 C 434 182 462 197 486 214 Z" fill="#F49B45"/>
+      <path d="M 472 196 C 482 162 486 134 480 114 C 478 108 472 106 467 110
+               C 444 128 424 148 414 166 C 434 175 454 186 472 196 Z" fill="#F794B4"/>
+    </g>
+
+    <!-- head -->
+    <ellipse cx="400" cy="272" rx="112" ry="102" fill="#F49B45"/>
+    <g fill="#F49B45">
+      <path d="M 296 300 L 282 306 L 295 313 Z"/>
+      <path d="M 298 326 L 285 334 L 300 339 Z"/>
+      <path d="M 504 300 L 518 306 L 505 313 Z"/>
+      <path d="M 502 326 L 515 334 L 500 339 Z"/>
+    </g>
+    <g fill="none" stroke="#D97B2E" stroke-width="8" stroke-linecap="round" opacity=".9">
+      <path d="M 383 178 q -3 14 -1 22"/>
+      <path d="M 400 172 q 0 16 0 26"/>
+      <path d="M 417 178 q 3 14 1 22"/>
+    </g>
+
+    <!-- cream face patches -->
+    <ellipse cx="353" cy="330" rx="34" ry="22" fill="#FFF1DC"/>
+    <ellipse cx="447" cy="330" rx="34" ry="22" fill="#FFF1DC"/>
+    <ellipse cx="400" cy="326" rx="54" ry="30" fill="#FFF1DC"/>
+
+    <!-- big eyes -->
+    <ellipse cx="353" cy="284" rx="23" ry="28" fill="#2B2118"/>
+    <ellipse cx="447" cy="284" rx="23" ry="28" fill="#2B2118"/>
+    <ellipse cx="353" cy="297" rx="11" ry="6" fill="#FF9E4A" opacity=".5"/>
+    <ellipse cx="447" cy="297" rx="11" ry="6" fill="#FF9E4A" opacity=".5"/>
+    <circle cx="346" cy="274" r="8.5" fill="#FFFFFF"/>
+    <circle cx="440" cy="274" r="8.5" fill="#FFFFFF"/>
+    <circle cx="360" cy="294" r="3.5" fill="#FFFFFF" opacity=".9"/>
+    <circle cx="454" cy="294" r="3.5" fill="#FFFFFF" opacity=".9"/>
+    <!-- eyelids that close to blink -->
+    <ellipse cx="353" cy="284" rx="24" ry="0" fill="#F49B45">
+      <animate attributeName="ry" values="0;0;28;28;0;0" keyTimes="0;.86;.9;.93;.96;1" dur="5s" repeatCount="indefinite"/>
+    </ellipse>
+    <ellipse cx="447" cy="284" rx="24" ry="0" fill="#F49B45">
+      <animate attributeName="ry" values="0;0;28;28;0;0" keyTimes="0;.86;.9;.93;.96;1" dur="5s" repeatCount="indefinite"/>
+    </ellipse>
+
+    <!-- nose + w-mouth -->
+    <path d="M 389 302 C 393 298 407 298 411 302 C 410 310 404 315 400 316
+             C 396 315 390 310 389 302 Z" fill="#E4577E"/>
+    <g fill="none" stroke="#6B4A33" stroke-width="3" stroke-linecap="round">
+      <path d="M 400 316 V 322"/>
+      <path d="M 400 322 C 397 328 390 329 384 326"/>
+      <path d="M 400 322 C 403 328 410 329 416 326"/>
+    </g>
+
+    <!-- blush -->
+    <ellipse cx="322" cy="332" rx="15" ry="8" fill="#F97C8C" opacity=".45"/>
+    <ellipse cx="478" cy="332" rx="15" ry="8" fill="#F97C8C" opacity=".45"/>
+
+    <!-- whiskers, gently flicking -->
+    <g fill="none" stroke="#FFF6E6" stroke-width="3" stroke-linecap="round" opacity=".9">
+      <g>
+        <animateTransform attributeName="transform" type="rotate"
+                          values="0 336 324;0 336 324;2 336 324;-1.5 336 324;0 336 324;0 336 324"
+                          keyTimes="0;.55;.62;.7;.78;1" dur="6.4s" repeatCount="indefinite"/>
+        <path d="M 332 314 Q 288 306 244 310"/>
+        <path d="M 330 324 Q 284 322 240 326"/>
+        <path d="M 332 334 Q 288 340 248 348"/>
+      </g>
+      <g>
+        <animateTransform attributeName="transform" type="rotate"
+                          values="0 464 324;0 464 324;-2 464 324;1.5 464 324;0 464 324;0 464 324"
+                          keyTimes="0;.4;.47;.55;.62;1" dur="7.8s" repeatCount="indefinite"/>
+        <path d="M 468 314 Q 512 306 556 310"/>
+        <path d="M 470 324 Q 516 322 560 326"/>
+        <path d="M 468 334 Q 512 340 552 348"/>
+      </g>
+    </g>
+
+    <!-- collar + swinging bell -->
+    <path d="M 332 354 Q 400 392 468 354" fill="none" stroke="#E4577E" stroke-width="12" stroke-linecap="round"/>
+    <g>
+      <animateTransform attributeName="transform" type="rotate"
+                        values="0 400 374;0 400 374;7 400 374;-7 400 374;3 400 374;0 400 374;0 400 374"
+                        keyTimes="0;.4;.46;.52;.58;.64;1" dur="4.8s" repeatCount="indefinite"/>
+      <circle cx="400" cy="386" r="11" fill="#FFC94B" stroke="#B8801F" stroke-width="2"/>
+      <circle cx="400" cy="383" r="2.2" fill="#8A5A12"/>
+      <path d="M 400 385 V 394" stroke="#8A5A12" stroke-width="2" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <!-- ===================== FLOATING HEARTS ===================== -->
+  <g transform="translate(284 246) scale(1.15)">
+    <use xlink:href="#heart" href="#heart" fill="#FF9BB8">
+      <animateTransform attributeName="transform" type="translate" additive="sum" values="0 0;6 -54" dur="4.6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;.95;.9;0" keyTimes="0;.18;.7;1" dur="4.6s" repeatCount="indefinite"/>
+    </use>
+  </g>
+  <g transform="translate(522 214) scale(.9)">
+    <use xlink:href="#heart" href="#heart" fill="#FFB6CB">
+      <animateTransform attributeName="transform" type="translate" additive="sum" values="0 0;-6 -50" dur="5.2s" begin="1.4s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;.9;.85;0" keyTimes="0;.18;.7;1" dur="5.2s" begin="1.4s" repeatCount="indefinite"/>
+    </use>
+  </g>
+  <g transform="translate(498 128) scale(.7)">
+    <use xlink:href="#heart" href="#heart" fill="#FF9BB8">
+      <animateTransform attributeName="transform" type="translate" additive="sum" values="0 0;4 -48" dur="5.8s" begin="2.6s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;.9;.8;0" keyTimes="0;.18;.7;1" dur="5.8s" begin="2.6s" repeatCount="indefinite"/>
+    </use>
+  </g>
+
+  <!-- ===================== CAPTION ===================== -->
+  <text class="cap" x="400" y="556" text-anchor="middle" font-size="30" font-weight="700"
+        letter-spacing="3" fill="#FFE3B0">mr. marmalade</text>
+  <text class="sub" x="400" y="582" text-anchor="middle" font-size="15" font-style="italic"
+        letter-spacing="1" fill="#F7C893" opacity=".85">hello, human ♡</text>
+</svg>

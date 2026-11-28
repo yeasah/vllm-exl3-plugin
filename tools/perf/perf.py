@@ -549,7 +549,7 @@ def generate_result_md(args, model, tests):
             res_str += f"""
 The following {svg['name']} was produced by `{model}` at {res_name} {via} in {svg['seconds']} seconds, using {svg['tokens']} tokens (including thoughts, if any)
 
-<img src="{svg['file']}" alt="{svg['prompt']}">
+<img src="{svg['file']}" alt="{svg['prompt']}" width="25%">
 """
     return res_str
 

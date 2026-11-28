@@ -32,15 +32,34 @@ mm_processor_cache_gb: 1
 #speculative_config: '{"model":"google/gemma-4-12B-it-assistant","num_speculative_tokens":4}'
 ```
 
-|Platform|VRAM|Host RAM|KV|Concurrent Req.|Mean Prefill|Mean Output|
-|---|---|---|---|---|---|---|
-|RTX 5060 Ti|15.0 GiB|0.5 GiB|727K|1|2028 t/s|53 t/s|
-|RTX 5060 Ti|15.0 GiB|0.5 GiB|727K|4|5789 t/s|146 t/s|
-|RTX 5070 Ti|15.1 GiB|0.5 GiB|688K|1|3926 t/s|84 t/s|
-|RTX 5070 Ti|15.1 GiB|0.5 GiB|688K|4|11092 t/s|226 t/s|
+## Benchmarks for gemma-4-12B-it
 
-## Cat!
+|Platform|Type|VRAM|Host RAM|KV|Req.|Prefill|Output|
+|---|---|---|---|---|---|---|---|
+|RTX 3060|4.00bpw|10.1 GiB|0.5 GiB|68K <small>*(2.6 GiB auto)*</small>|1|1582 t/s|35 t/s <small>*(84% at 65K)*</small>|
+|RTX 3060|4.00bpw|10.1 GiB|0.5 GiB|68K <small>*(2.6 GiB auto)*</small>|4|227 t/s|110 t/s |
+|RTX 5060 Ti|4.00bpw|15.6 GiB|0.5 GiB|748K <small>*(8.2 GiB fp8)*</small>|1|3348 t/s|52 t/s <small>*(88% at 65K)*</small>|
+|RTX 5060 Ti|4.00bpw|15.6 GiB|0.5 GiB|748K <small>*(8.2 GiB fp8)*</small>|4|2970 t/s|168 t/s |
+|RTX 5070 Ti|4.00bpw|15.6 GiB|0.5 GiB|737K <small>*(8.0 GiB fp8)*</small>|1|6407 t/s|83 t/s <small>*(85% at 65K)*</small>|
+|RTX 5070 Ti|4.00bpw|15.6 GiB|0.5 GiB|737K <small>*(8.0 GiB fp8)*</small>|4|5666 t/s|273 t/s |
 
-The following cat was produced by `yeasah/gemma-4-12B-it-exl3` at `4.00bpw` on a RTX 5060 Ti in 15.28 seconds, using 799 tokens (including thoughts, if any)
+<small>
 
-<img src="cats/gemma-4-12B-it.svg" alt="meow">
+- **Platform**: The GPU(s) that generated the benchmark.
+- **Type**: The configuration type: quantization, etc.
+- **VRAM**: Total VRAM used per vLLM's accounting. For MoEs, the share of experts resident in VRAM is shown in percent.
+- **Host RAM**: Total host RAM used for offload. For MoEs, the share of experts resident in host RAM is shown in percent.
+- **Host Disk**: For MoEs which serve some experts from disk, the size and percent of this amount.
+- **KV**: KV size in tokens as served, the data type, and the total VRAM used. Gives maximum context, or resident concurrency when above model max.
+- **Req**: Number of concurrent requests.
+- **Prefill**: The average prefill rate for each request, not including concurrency.
+- **Output**: The total output rate, including concurrency. Output rate at longer context is shown as a percent.
+- **Draft**: Details of draft model configuration and measured acceptance rate.
+
+</small>
+
+## SVGs
+
+The following cat was produced by `gemma-4-12B-it` at 4.00bpw on a RTX 5060 Ti in 18.02 seconds, using 941 tokens (including thoughts, if any)
+
+<img src="svgs/gemma-4-12B-it-4.00bpw_NVIDIA-GeForce-RTX-5060-Tix1_15.5G-cat.svg" alt="Draw a picture of a cute cat using SVG" width="25%">

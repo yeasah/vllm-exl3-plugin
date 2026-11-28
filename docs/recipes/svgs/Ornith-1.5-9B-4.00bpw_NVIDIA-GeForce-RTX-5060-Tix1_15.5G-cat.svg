@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300">
+  <!-- Background -->
+  <rect width="300" height="300" fill="#ffe8f0"/>
+  
+  <!-- Tail -->
+  <path d="M 250 200 Q 290 170 270 140" stroke="#ffb6c1" stroke-width="20" fill="none" stroke-linecap="round"/>
+  
+  <!-- Body -->
+  <ellipse cx="140" cy="210" rx="70" ry="55" fill="#ffb6c1"/>
+  
+  <!-- Front legs -->
+  <ellipse cx="110" cy="255" rx="20" ry="30" fill="#ffc0cb"/>
+  <ellipse cx="170" cy="255" rx="20" ry="30" fill="#ffc0cb"/>
+  
+  <!-- Head -->
+  <circle cx="140" cy="120" r="65" fill="#ffb6c1"/>
+  
+  <!-- Ears -->
+  <polygon points="90,75 75,30 120,70" fill="#ffb6c1"/>
+  <polygon points="190,75 205,30 160,70" fill="#ffb6c1"/>
+  <!-- Inner ears -->
+  <polygon points="95,74 85,48 115,72" fill="#ffd0d8"/>
+  <polygon points="185,74 195,48 165,72" fill="#ffd0d8"/>
+  
+  <!-- Cheeks -->
+  <circle cx="95" cy="135" r="12" fill="#ffcad4" opacity="0.6"/>
+  <circle cx="185" cy="135" r="12" fill="#ffcad4" opacity="0.6"/>
+  
+  <!-- Eyes -->
+  <ellipse cx="115" cy="115" rx="15" ry="18" fill="#ffffff"/>
+  <ellipse cx="165" cy="115" rx="15" ry="18" fill="#ffffff"/>
+  <circle cx="118" cy="117" r="8" fill="#5a4a3a"/>
+  <circle cx="168" cy="117" r="8" fill="#5a4a3a"/>
+  <circle cx="121" cy="113" r="3" fill="#ffffff"/>
+  <circle cx="171" cy="113" r="3" fill="#ffffff"/>
+  
+  <!-- Nose -->
+  <polygon points="140,135 132,143 148,143" fill="#ff8fa3"/>
+  
+  <!-- Mouth -->
+  <path d="M 140 143 Q 135 150 130 148" stroke="#5a4a3a" stroke-width="2" fill="none" stroke-linecap="round"/>
+  <path d="M 140 143 Q 145 150 150 148" stroke="#5a4a3a" stroke-width="2" fill="none" stroke-linecap="round"/>
+  
+  <!-- Whiskers -->
+  <line x1="80" y1="128" x2="40" y2="120" stroke="#5a4a3a" stroke-width="2" stroke-linecap="round"/>
+  <line x1="80" y1="135" x2="40" y2="135" stroke="#5a4a3a" stroke-width="2" stroke-linecap="round"/>
+  <line x1="80" y1="142" x2="40" y2="150" stroke="#5a4a3a" stroke-width="2" stroke-linecap="round"/>
+  <line x1="200" y1="128" x2="240" y2="120" stroke="#5a4a3a" stroke-width="2" stroke-linecap="round"/>
+  <line x1="200" y1="135" x2="240" y2="135" stroke="#5a4a3a" stroke-width="2" stroke-linecap="round"/>
+  <line x1="200" y1="142" x2="240" y2="150" stroke="#5a4a3a" stroke-width="2" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
+  <!-- Background -->
+  <rect x="0" y="0" width="300" height="300" fill="#f8f5f0"/>
+  
+  <!-- Tail (drawn behind the body) -->
+  <path d="M 95 200 C 55 180, 50 120, 65 80 C 75 70, 85 80, 85 90 C 105 160, 115 200, 95 200 Z" fill="#efe9e0"/>
+  
+  <!-- Shadow under the body -->
+  <ellipse cx="165" cy="250" rx="80" ry="10" fill="#e0dcd0" opacity="0.2"/>
+  
+  <!-- Body -->
+  <ellipse cx="165" cy="200" rx="80" ry="45" fill="#efe9e0"/>
+  
+  <!-- Head -->
+  <ellipse cx="165" cy="150" rx="85" ry="75" fill="#f8f4ed"/>
+  
+  <!-- Ears -->
+  <polygon points="80,110 115,110 105,70" fill="#f8f4ed"/>
+  <polygon points="250,110 215,110 225,70" fill="#f8f4ed"/>
+  
+  <!-- Eyes -->
+  <circle cx="140" cy="140" r="12" fill="#2c2c2c"/>
+  <circle cx="142" cy="137" r="4" fill="#ffffff"/>
+  <circle cx="190" cy="140" r="12" fill="#2c2c2c"/>
+  <circle cx="192" cy="137" r="4" fill="#ffffff"/>
+  
+  <!-- Nose -->
+  <polygon points="160,165 165,165 165,155" fill="#f48fb1"/>
+  
+  <!-- Mouth -->
+  <path d="M 155 172 Q 165 182 175 172" stroke="#4a4a4a" stroke-width="2" fill="none" stroke-linecap="round"/>
+  
+  <!-- Blush -->
+  <circle cx="110" cy="170" r="10" fill="#f48fb1" opacity="0.6"/>
+  <circle cx="220" cy="170" r="10" fill="#f48fb1" opacity="0.6"/>
+  
+  <!-- Whiskers -->
+  <path d="M 160 168 Q 125 155 95 140" stroke="#4a4a4a" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <path d="M 170 168 Q 205 155 235 140" stroke="#4a4a4a" stroke-width="3" fill="none" stroke-linecap="round"/>
+  
+  <!-- Tongue -->
+  <polygon points="161,184 169,184 165,194" fill="#f48fb1" stroke="#e07080" stroke-width="0.5"/>
+</svg>

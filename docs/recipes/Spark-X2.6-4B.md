@@ -33,17 +33,34 @@ tool_call_parser: spark25
 reasoning_parser: qwen3
 ```
 
-|Platform|VRAM|Host RAM|KV|Concurrent Req.|Mean Prefill|Mean Output|
-|---|---|---|---|---|---|---|
-|RTX 3060|10.1 GiB|0.2 GiB|603K|1|2514 t/s|89 t/s|
-|RTX 3060|10.1 GiB|0.2 GiB|603K|4|7774 t/s|240 t/s|
-|RTX 5060 Ti|15.1 GiB|0.2 GiB|613K|1|5334 t/s|122 t/s|
-|RTX 5060 Ti|15.1 GiB|0.2 GiB|613K|4|15146 t/s|340 t/s|
-|RTX 5070 Ti|15.1 GiB|0.2 GiB|584K|1|6903 t/s|171 t/s|
-|RTX 5070 Ti|15.1 GiB|0.2 GiB|584K|4|29278 t/s|460 t/s|
+## Benchmarks for Spark-X2.6-4B
 
-## Cat!
+|Platform|Type|VRAM|Host RAM|KV|Req.|Prefill|Output|
+|---|---|---|---|---|---|---|---|
+|RTX 3060|4.00bpw|10.1 GiB|0.2 GiB|609K <small>*(6.3 GiB nvfp4)*</small>|1|4105 t/s|88 t/s <small>*(73% at 65K)*</small>|
+|RTX 3060|4.00bpw|10.1 GiB|0.2 GiB|609K <small>*(6.3 GiB nvfp4)*</small>|4|4049 t/s|287 t/s |
+|RTX 5060 Ti|4.00bpw|15.6 GiB|0.2 GiB|600K <small>*(11.1 GiB fp8)*</small>|1|7875 t/s|122 t/s <small>*(74% at 65K)*</small>|
+|RTX 5060 Ti|4.00bpw|15.6 GiB|0.2 GiB|600K <small>*(11.1 GiB fp8)*</small>|4|7653 t/s|375 t/s |
+|RTX 5070 Ti|4.00bpw|15.6 GiB|0.2 GiB|593K <small>*(11.0 GiB fp8)*</small>|1|14830 t/s|169 t/s <small>*(81% at 65K)*</small>|
+|RTX 5070 Ti|4.00bpw|15.6 GiB|0.2 GiB|593K <small>*(11.0 GiB fp8)*</small>|4|14378 t/s|496 t/s |
 
-The following cat was produced by `UnstableLlama/Spark-X2.6-4B-exl3` at `4.00bpw` on a RTX 5060 Ti in 128.38 seconds, using 15056 tokens (including thoughts, if any)
+<small>
 
-<img src="cats/Spark-X2.6-4B.svg" alt="meow">
+- **Platform**: The GPU(s) that generated the benchmark.
+- **Type**: The configuration type: quantization, etc.
+- **VRAM**: Total VRAM used per vLLM's accounting. For MoEs, the share of experts resident in VRAM is shown in percent.
+- **Host RAM**: Total host RAM used for offload. For MoEs, the share of experts resident in host RAM is shown in percent.
+- **Host Disk**: For MoEs which serve some experts from disk, the size and percent of this amount.
+- **KV**: KV size in tokens as served, the data type, and the total VRAM used. Gives maximum context, or resident concurrency when above model max.
+- **Req**: Number of concurrent requests.
+- **Prefill**: The average prefill rate for each request, not including concurrency.
+- **Output**: The total output rate, including concurrency. Output rate at longer context is shown as a percent.
+- **Draft**: Details of draft model configuration and measured acceptance rate.
+
+</small>
+
+## SVGs
+
+The following cat was produced by `Spark-X2.6-4B` at 4.00bpw on a RTX 5060 Ti in 558.05 seconds, using 58759 tokens (including thoughts, if any)
+
+<img src="svgs/Spark-X2.6-4B-4.00bpw_NVIDIA-GeForce-RTX-5060-Tix1_15.5G-cat.svg" alt="Draw a picture of a cute cat using SVG" width="25%">
