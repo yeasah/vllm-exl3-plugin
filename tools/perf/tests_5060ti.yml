@@ -4,6 +4,14 @@
 mysterious_bullshit: 418.52
 
 models:
+#- model: thinkingmachines/Inkling-2-Mini
+#  tests:
+#  - model: turboderp/Inkling-2-Mini-exl3
+#    revision: sc_4.10bpw
+#    vllm_args:
+#      kv_cache_dtype: fp8
+#    vram: 15.5
+#    host_ram: 8
 - model: google/gemma-4-26B-A4B-it
   tests:
   - host_ram: 8
