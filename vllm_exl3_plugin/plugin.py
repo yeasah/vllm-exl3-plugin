@@ -53,6 +53,10 @@ def _log_rope_caches(model, model_config) -> None:
 def register() -> None:
     """Register the out-of-tree EXL3 quantization backend."""
     global _REGISTERED
+    # Ahead of the guard: it applies only once vllm-omni is imported, which a first call may precede
+    from . import omni
+
+    omni.apply()
     if _REGISTERED:
         return
 
