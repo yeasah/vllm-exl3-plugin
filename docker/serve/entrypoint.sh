@@ -12,6 +12,10 @@
 # another live container shares the cache volume; set EXL3_SWEEP_STALE_LOCKS=0 there.
 set -u
 
+# what this image was built from, first, so any pasted log carries it (manifest.py; the full record is the .json)
+manifest=/usr/local/share/vllm-exl3-serve/manifest.txt
+[ -f "$manifest" ] && cat "$manifest" >&2
+
 if [ "${EXL3_SWEEP_STALE_LOCKS:-1}" != "0" ]; then
     ext_dir="${TORCH_EXTENSIONS_DIR:-$HOME/.cache/torch_extensions}"
     for lock in "$ext_dir"/*/lock "$ext_dir"/*/*/lock; do

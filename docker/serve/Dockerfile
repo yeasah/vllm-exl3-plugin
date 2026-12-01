@@ -69,6 +69,12 @@ RUN TORCH_FIX_WORK=/tmp/pytorch-c10fix bash vllm-exl3-plugin/tools/torch-c10cuda
 RUN git clone https://github.com/XHToken/Spark-plugin.git
 RUN pip install --no-deps --no-cache-dir ./Spark-plugin
 
+# record what was built: the clones above take branch heads, so the commits are known only here, and the plugin's
+# package version is a constant. Last, so the versions read are the installed ones (manifest.py)
+ARG CUDAVERS
+ARG BASEOS
+RUN python vllm-exl3-plugin/docker/serve/manifest.py /root/manifest vllm-exl3-plugin Spark-plugin
+
 # base omits the toolkit, 421MiB vs 7.88GiB.
 # including nvcc -- needed for flashinfer jit, etc, and flashinfer's cubins alone are more than that
 #FROM "nvidia/cuda:${CUDAVERS}-base-${BASEOS}" AS serve
@@ -90,6 +96,8 @@ WORKDIR $HOME
 COPY --from=build /root/.venv /root/.venv
 # the entrypoint: clears stale build locks on the cache volume, then `vllm serve` (entrypoint.sh)
 COPY --from=build /root/vllm-exl3-plugin/docker/serve/entrypoint.sh /usr/local/bin/vllm-exl3-entrypoint
+# what this image was built from; the entrypoint prints manifest.txt at startup
+COPY --from=build /root/manifest /usr/local/share/vllm-exl3-serve
 
 # this actually ends up being 12GiB installed
 #RUN flashinfer install-cubin-wheel && flashinfer install-jit-cache-wheel
