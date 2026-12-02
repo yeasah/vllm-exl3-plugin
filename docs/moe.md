@@ -178,7 +178,7 @@ TP=2 was blocked by the old `NotImplementedError` while the 2x box was available
 and that box was released before the fix landed. It has since run on the 8x RTX
 3090 box — `Qwen3.5-35B-A3B-exl3` @3.00bpw is token-identical to TP=1 at both TP=2
 and TP=4; see [tensor-parallel.md](tensor-parallel.md) "What is validated" #7.
-`tools/tp_preflight.py` still reports fused-shard checkpoints as provisional,
+`exl3-tp-preflight` still reports fused-shard checkpoints as provisional,
 which now means "verified on one checkpoint, not a class" rather than "never run".
 
 **Result: Qwen3.5-35B-A3B loads (10.63 GiB) and generates correctly.** It hung

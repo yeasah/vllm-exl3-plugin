@@ -457,7 +457,7 @@ was *smaller* than the profiled dummy (16060 vs 16384 patches) and it still want
 more than was left. Fragmentation is the standing suspect — KV is not allocated during
 profiling, so the allocator has 2.2 GiB of slack to satisfy the encoder from, and 134 MiB
 sat "reserved but unallocated" at the failure — but this is a hypothesis, not a
-measurement. `tools/memprof.py` is the instrument and has not been pointed at it.
+measurement. `exl3-memprof` is the instrument and has not been pointed at it.
 
 Sizes, the working configuration and the reproduction are in
 [media-encoders.md](media-encoders.md).
@@ -928,7 +928,7 @@ the 2 GiB itself (compile workers, the drafter's load) was left for later.
   GiB of slack.
 - **Why the vision encoder exceeds its own profile** at `max_pixels` 4194304 on
   Qwen3.8-27B, when the served image is smaller than the profiled dummy. Fragmentation is
-  the suspect and `tools/memprof.py` is the instrument; neither has been applied.
+  the suspect and `exl3-memprof` is the instrument; neither has been applied.
 - **What exactly the cold-compile 0.59 GiB is** — now with a second, larger sighting:
   enabling `compile_mm_encoder` on Qwen3.8-27B added **1.13 GiB** to consumed memory
   (weights + non-torch) with no change to peak activation, halving the KV cache. That

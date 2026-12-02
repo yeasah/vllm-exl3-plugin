@@ -184,7 +184,7 @@ Certain draft model configurations do not work at all, sometimes spectacularly: 
 
 ## Multi-GPU operation
 
-This plugin does support tensor parallelism across multiple GPUs, and generally speaking this is as simple as including the `--tensor-parallel-size N` option, where N is the desired number of GPUs to use. There are currently some model-specific limits as to which configurations can work, and the script `tools/tp_preflight.py` will check a model for support of TP configurations without having to first download the model itself, so planning can happen efficiently.
+This plugin does support tensor parallelism across multiple GPUs, and generally speaking this is as simple as including the `--tensor-parallel-size N` option, where N is the desired number of GPUs to use. There are currently some model-specific limits as to which configurations can work, and the `exl3-tp-preflight` command will check a model for support of TP configurations without having to first download the model itself, so planning can happen efficiently.
 
 
 ## Host RAM and disk offload

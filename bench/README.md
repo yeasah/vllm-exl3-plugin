@@ -883,7 +883,7 @@ first and the rest slot into the same rental rather than earning trips of their 
 
 **Three things to arrange before the meter starts**, all of which otherwise waste
 rental time: the second TP=8 checkpoint has to be downloaded ahead (nothing on hand
-clears preflight); `tools/host_survey.py` should run on contact, since GPU
+clears preflight); `exl3-host-survey` should run on contact, since GPU
 architecture, driver, card count, VRAM and uncorrected ECC are what move tokens and
 are all checkable before any real work; and **the wheel builder no longer runs**.
 `~/podman/vast-vllm/build.sh` still pins `VLLM_VERSION=v0.27.0` and applies

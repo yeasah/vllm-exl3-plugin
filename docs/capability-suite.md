@@ -178,8 +178,9 @@ capability work: screen on arrival, refuse and re-rent if the box does not match
 Named instance types remain the answer for *perf* comparability, where the host really
 is part of the measurement.
 
-**`tools/host_survey.py` is that screen.** Stdlib-only and single-file so it runs on a
-bare box before torch or vLLM are installed -- `scp` it and run it, which is exactly
+**`exl3-host-survey` is that screen.** Stdlib-only and single-file so it runs on a
+bare box before torch or vLLM are installed -- `scp` the one file
+(`vllm_exl3_plugin/tools/host_survey.py`) and run it, which is exactly
 when a bad box is still cheap to reject. It reports the survey split into
 output-relevant and throughput-only fields, prints a fingerprint over the
 output-relevant subset (equal fingerprints should give equal tokens), and
@@ -327,7 +328,7 @@ invalidates comparisons the same way changing the context limit does.
 
 ## The harness is an output-relevant field
 
-`tools/host_survey.py` formalises that GPU count changes the tokens while PCIe width only
+`exl3-host-survey` formalises that GPU count changes the tokens while PCIe width only
 changes the stopwatch. **An agent harness is squarely on the tokens side**, and the
 2026-09 runs show it dominating the measurement.
 
@@ -542,7 +543,7 @@ Qwen3.8-27B is ~27 GiB even at fp8, so the same-model-unquantized arm cannot run
 the dev card. **Comparability across rentals is a preflight problem, not a procurement one** —
 what can move tokens is GPU architecture, driver, count (via TP degree), VRAM and
 uncorrected ECC, all checkable on contact; the rest of the host moves only the
-stopwatch. `tools/host_survey.py` screens a box on arrival and classifies differences
+stopwatch. `exl3-host-survey` screens a box on arrival and classifies differences
 against a recorded one. Named instance types stay the answer for *perf*
 comparability. What remains genuinely open is survival: a multi-day run on a spot
 rental needs to resume from where it stopped.

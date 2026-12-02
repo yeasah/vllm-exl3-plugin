@@ -9,7 +9,7 @@ supported call for tensor metadata without weights) and separates the **media
 encoder** — vision tower, audio tower, and the projector that feeds their output
 to the text model — from everything else.
 
-`tools/checkpoint_survey.py` already screens one checkpoint and has a "never
+`exl3-checkpoint-survey` already screens one checkpoint and has a "never
 loaded when serving text" bucket, but it fuses the encoder with MTP and draft
 heads. Those are also never loaded for text, and also evictable, but they are not
 read *per image*, so counting them together overstates what evicting an encoder

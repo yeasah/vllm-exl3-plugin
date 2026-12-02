@@ -19,6 +19,12 @@ dev = ["pytest"]
 # quantization/ (quant.py, stress tests); also needs deps/exllamav3 installed with its eval extras
 quantization = ["huggingface_hub", "jinja2", "matplotlib", "numpy", "pyyaml", "transformers", "datasets", "pyarrow"]
 
+[project.scripts]
+exl3-checkpoint-survey = "vllm_exl3_plugin.tools.checkpoint_survey:main"
+exl3-tp-preflight = "vllm_exl3_plugin.tools.tp_preflight:main"
+exl3-host-survey = "vllm_exl3_plugin.tools.host_survey:main"
+exl3-memprof = "vllm_exl3_plugin.tools.memprof:main"
+
 [project.entry-points."vllm.general_plugins"]
 exl3 = "vllm_exl3_plugin:register"
 

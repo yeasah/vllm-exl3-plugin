@@ -505,7 +505,7 @@ they are shape-driven.
 
 **Method note, since this cost two wrong turns.** Both were the same error: reasoning about
 memory from arithmetic and from error messages instead of from a snapshot.
-`tools/memprof.py` answered it in one run and existed the whole time. Its distinction
+`exl3-memprof` answered it in one run and existed the whole time. Its distinction
 between "composition of the peak" and "largest single allocation per call site" is exactly
 the one being conflated — the tool had already been built to make this mistake visible.
 
@@ -721,7 +721,7 @@ tools/encoder_census.py --defaults           # the table above
 tools/encoder_census.py <repo>[@rev] --detail   # per-suffix storage breakdown
 ```
 
-`tools/checkpoint_survey.py` answers the adjacent question for a single checkpoint — what
+`exl3-checkpoint-survey` answers the adjacent question for a single checkpoint — what
 is stored in a way the plugin can read — and has its own "never loaded when serving text"
 bucket. That bucket fuses the encoder with MTP and draft heads; this tool separates them,
 because they are evictable on completely different terms.

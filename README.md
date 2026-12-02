@@ -119,7 +119,7 @@ checkpoint, so `--quantization` is not needed. The main differences:
 - **Tensor parallelism admits only some degrees per checkpoint.** A shard has to be a whole
   number of 128-wide Hadamard blocks, so which TP degrees a checkpoint admits depends on its
   shapes, and a degree it does not admit is refused at load: no Qwen3 checkpoint (151,936-token
-  vocabulary) runs at TP=2, for example. `tools/tp_preflight.py <repo>` reports the admitted degrees before you
+  vocabulary) runs at TP=2, for example. `exl3-tp-preflight <repo>` reports the admitted degrees before you
   download. TP=1, 2, 4 and 8 are validated on hardware and reproduce TP=1 token for token;
   3, 5, 6 and 7 are implemented but unexercised, and warn. See
   [docs/tensor-parallel.md](docs/tensor-parallel.md).
@@ -203,25 +203,33 @@ Defaults suit serving; most of these exist for measurement or to isolate a probl
 
 ## Tools
 
-For serving:
+Installed with the plugin as commands (and importable from `vllm_exl3_plugin.tools`, each with
+`--json` for the data its report is printed from):
 
-- `tools/tp_preflight.py` reports which TP degrees a checkpoint admits, before you download it.
-- `tools/checkpoint_survey.py` sorts every stored tensor of a checkpoint into what this plugin
+- `exl3-tp-preflight <repo> [tp ...]` reports which TP degrees a checkpoint admits, before you
+  download it (`--remote`).
+- `exl3-checkpoint-survey <repo>` sorts every stored tensor of a checkpoint into what this plugin
   serves, what it never loads, and what it does not recognize (the last predicts real work);
   `--remote` answers from Hub metadata without downloading. It screens storage, not
   architecture support.
+- `exl3-host-survey` screens a host before you spend the rental: stdlib-only and
+  single-file (`vllm_exl3_plugin/tools/host_survey.py` runs on a bare box), it reports
+  GPU/driver/ECC split into fields that can change model output and fields that only change
+  throughput, and `--compare` diffs two boxes. Exit 1 refuses a box (uncorrected ECC,
+  mismatched GPUs, or an output-relevant difference from the baseline).
+- `exl3-memprof <snapshot>` attributes the peak of a `torch.cuda.memory._dump_snapshot()` to
+  the call sites that formed it, and ranks sites by their largest single allocation.
+
+In the repository, for serving:
+
 - `tools/quantize_embedding.py <checkpoint> <output>` rewrites a checkpoint to store a quantized
   embedding (`bq_*`, or exllamav3's trellis with `--trellis K`); `--sidecar` adds `bq_*` beside
   the dense one. Rarely needed now that embeddings are encoded on load and the quantization
   pipeline writes trellis tables; useful to ship a smaller checkpoint for an older plugin or
   for exllamav3.
 
-For development:
+In the repository, for development:
 
-- `tools/host_survey.py` screens a host before you spend the rental: stdlib-only and
-  single-file, it reports GPU/driver/ECC split into fields that can change model output and
-  fields that only change throughput, and `--compare` diffs two boxes. Exit 1 refuses a box
-  (uncorrected ECC, mismatched GPUs, or an output-relevant difference from the baseline).
 - `tools/compose_checkpoint.py` builds one EXL3 checkpoint from the tensors of others: start
   from a base and replace whole *modules* with another checkpoint's copies, by category
   (`head`, `vision`, `mtp`, `experts`, `shared-experts`, `body`) or glob. It exists for

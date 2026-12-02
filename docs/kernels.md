@@ -408,7 +408,7 @@ Both were confirmed to fail with tiling disabled before being kept.
 
 ### In situ: what it was worth (2026-09-02)
 
-Peak *dynamic* VRAM on Qwen3.8-27B at 3.00bpw, measured with `tools/memprof.py`
+Peak *dynamic* VRAM on Qwen3.8-27B at 3.00bpw, measured with `exl3-memprof`
 on a real completion, across three attention configurations:
 
 | config | peak | what dominates it |

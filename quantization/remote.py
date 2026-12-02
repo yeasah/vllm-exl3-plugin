@@ -233,7 +233,7 @@ def setup_host(job):
     run_remote(job, "true")
 
     # include host survey
-    res = run_remote(job, os.path.join(job["args"].plugin_dir, "tools", "host_survey.py"))
+    res = run_remote(job, os.path.join(job["args"].plugin_dir, "vllm_exl3_plugin", "tools", "host_survey.py"))
     if res.stdout:
         do_log(job, res.stdout)
 

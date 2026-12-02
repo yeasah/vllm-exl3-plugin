@@ -65,7 +65,7 @@ exllamav3 pads before quantizing — gemma-4-26B stores 768 where the config say
 whichever sub-tensor carries it (trellis dim 1 or 0, `svh`, `suh`).
 
 That padding also decides which degrees are legal, and the answer differs per
-checkpoint because the stored widths do. `tools/tp_preflight.py` computes it
+checkpoint because the stored widths do. `exl3-tp-preflight` computes it
 from safetensors headers alone — no GPU, no weights — so it can be run before
 renting anything:
 
@@ -236,7 +236,7 @@ the strongest available check simply does not apply to this checkpoint.
 **Qwen3.5 was blocked at TP>1** by a known gap, not a bug: its `in_proj_qkv`
 arrived as the shard tuple `(0, 1, 2)` inside one stored tensor, and
 `EXL3Parameter._load_fused` could not compose that split with a tensor-parallel
-one. It failed at load with exactly that message, and `tools/tp_preflight.py`
+one. It failed at load with exactly that message, and `exl3-tp-preflight`
 predicted it -- it previously cleared Qwen for TP=2 because every dimension
 divides, which was a blind spot, since the obstacle was vLLM's packing, not the
 checkpoint's shapes.
@@ -245,7 +245,7 @@ checkpoint's shapes.
 its split with `format.fused_shard_bounds` closed the gap (offline only, at the
 time); on an 8x RTX 3090 box, `Qwen3.5-35B-A3B-exl3` @3.00bpw now loads and runs
 correctly at both TP=2 and TP=4, token-identical to TP=1 on both prompts tried
--- see "What is validated" above for the full result. `tools/tp_preflight.py`'s
+-- see "What is validated" above for the full result. `exl3-tp-preflight`'s
 warning about this path being hardware-unverified is accordingly stale for this
 specific case and should be softened once a broader set of fused-shard
 checkpoints has been run this way, not just Qwen3.5.
@@ -361,7 +361,7 @@ architecture, vLLM version and checkpoint:
    pin a release rather than chase main.
 5. **TP=8 is token-identical to TP=1**, on an 8x RTX 3090 box (sm_86), vLLM
    0.27.1.dev0+g4bdc8a788 (main), `gemma-4-31b-it-exl3` @3.00bpw -- the dense
-   model `tools/tp_preflight.py` identifies as clearing every TP=8 split
+   model `exl3-tp-preflight` identifies as clearing every TP=8 split
    boundary, including its 262144 vocab (see "What blocks high TP degrees"
    above). Same method as the TP=2 result: greedy decode, compared on token ids
    and per-token logprobs rather than text, against a TP=1 run of the same
@@ -386,7 +386,7 @@ architecture, vLLM version and checkpoint:
    position was noise-level (e.g. a soft-confidence token moving from -0.4179
    to -0.4566 without changing which token was chosen), consistent with the
    tile-shape-dependent fp16 accumulation noise already characterized for
-   dense models, not a sharding bug. `tools/tp_preflight.py` correctly rejects
+   dense models, not a sharding bug. `exl3-tp-preflight` correctly rejects
    TP=8 for this checkpoint (narrow expert/KV dimensions), which was not
    attempted.
 8. **TP=8 with CUDA graphs is also token-identical**, same checkpoint

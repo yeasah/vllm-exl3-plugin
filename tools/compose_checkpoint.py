@@ -36,7 +36,7 @@ loading (the plugin reads the safetensors index as ground truth and consults
 `tensor_storage` only for module *presence*, which composition preserves) and is
 recorded in the output's `composition` block rather than left to be discovered.
 Checkpoints with several shards and no index are not handled; no publisher emits
-that shape (see docs, and `tools/checkpoint_survey.py`).
+that shape (see docs, and `exl3-checkpoint-survey`).
 
 **Restoring dense weights.** `--restore SEL` is the other direction: replace a
 *quantized* base module with the **dense original** from the model the checkpoint

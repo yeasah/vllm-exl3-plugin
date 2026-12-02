@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Screen a box before you spend the rental.
 
-`checkpoint_survey.py` screens a checkpoint before you spend the bandwidth; this
+`exl3-checkpoint-survey` screens a checkpoint before you spend the bandwidth; this
 screens a *host* before you spend hours of GPU time on it. It exists because of a
 distinction the project had to learn twice: for an output-based benchmark (qbench,
 `capability-suite`) almost nothing about the host matters, while for a throughput
@@ -18,14 +18,15 @@ move a result and which can only move a stopwatch.
 
 Deliberately stdlib-only and single-file: it has to run on a bare box before torch
 or vLLM are installed, which is exactly when the answer is still cheap to act on.
-`scp tools/host_survey.py box: && python3 host_survey.py` is the intended use.
+Installed it is `exl3-host-survey`; on a bare box, copy this one file over and run it
+with `python3 host_survey.py`. Keep it that way -- no imports from the package.
 
 Exit status: 0 usable, 1 disqualifying (uncorrected ECC, no GPU visible, or a
 comparison mismatch in an output-relevant field), 2 usable with warnings.
 
-    python3 host_survey.py                  # human-readable report
-    python3 host_survey.py --json > box.json
-    python3 host_survey.py --compare box.json
+    exl3-host-survey                  # human-readable report
+    exl3-host-survey --json > box.json
+    exl3-host-survey --compare box.json
 """
 
 from __future__ import annotations
@@ -231,7 +232,7 @@ def compare(data: dict, baseline: dict) -> int:
     return 1 if out_diff else 0
 
 
-def main() -> int:
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true", help="emit the raw survey as JSON")
@@ -239,7 +240,7 @@ def main() -> int:
                     help="print only the output-relevant digest")
     ap.add_argument("--compare", metavar="FILE",
                     help="compare against a survey JSON, classifying each difference")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     data = collect()
     if args.fingerprint:

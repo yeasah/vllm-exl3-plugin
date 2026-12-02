@@ -31,7 +31,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import glob
 import json
 import os
 import sys
@@ -42,27 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # capture. One implementation, because two copies of a KL that drift apart would
 # undermine both tools at once.
 from bench.core import PROMPTS, compare_prompt, kl, prompt_ids  # noqa: E402,F401
-
-
-def resolve(target: str) -> str:
-    """Snapshot that actually holds weights (see tp_preflight.resolve)."""
-    if os.path.isdir(target):
-        return target
-    hits = glob.glob(os.path.expanduser(
-        "~/.cache/huggingface/hub/models--" + target.replace("/", "--")
-        + "/snapshots/*"))
-    hits += glob.glob(os.path.expanduser(
-        "$HF_HOME/hub/models--" + target.replace("/", "--") + "/snapshots/*"))
-    hits += glob.glob(os.path.join(
-        os.environ.get("HF_HOME", "/nonexistent"), "hub",
-        "models--" + target.replace("/", "--"), "snapshots", "*"))
-    if not hits:
-        raise SystemExit(f"no local snapshot for {target!r}")
-    n, best = max((len(glob.glob(os.path.join(h, "*.safetensors"))), h)
-                  for h in hits)
-    if not n:
-        raise SystemExit(f"no snapshot of {target!r} contains safetensors")
-    return best
+from vllm_exl3_plugin.tools._checkpoint import resolve  # noqa: E402
 
 
 def capture(args) -> None:
