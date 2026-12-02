@@ -249,13 +249,41 @@ def shard_bounds(
     dealt out by block instead (`uneven_bounds`) -- only for a dimension that
     never leaves plugin code, since vLLM sizes it as `dim_size // tp_size`.
     """
-    if uneven and tp_size > 1 and not (
-        dim_size % tp_size == 0 and is_had_aligned(dim_size // tp_size)
-    ):
+    if split_kind(dim_size, tp_size, what, uneven) == "uneven":
         return uneven_bounds(dim_size, tp_rank, tp_size, what)
-    check_tp_split(dim_size, tp_size, what)
     per_rank = dim_size // tp_size
     return tp_rank * per_rank, (tp_rank + 1) * per_rank
+
+
+def split_kind(dim_size: int, tp_size: int, what: str = "dimension", uneven: bool = False) -> str:
+    """How `dim_size` splits across `tp_size` ranks: "even" (equal shards of whole Hadamard blocks) or, where
+    `uneven` allows it, "uneven" (whole blocks dealt out by `uneven_bounds`). Raises EXL3FormatError for a
+    split that would cut a block. The one rule the loaders and `exl3-tp-preflight` both judge by."""
+    if tp_size <= 1 or (dim_size % tp_size == 0 and is_had_aligned(dim_size // tp_size)):
+        return "even"
+    if not uneven:
+        check_tp_split(dim_size, tp_size, what)     # raises, naming what is wrong
+    uneven_bounds(dim_size, 0, tp_size, what)       # raises unless whole blocks, one per rank at least
+    return "uneven"
+
+
+#: vLLM pads a vocabulary to a multiple of this before splitting it (`DEFAULT_VOCAB_PADDING_SIZE` in
+#: vocab_parallel_embedding.py), so a rank's share of the head is a slice of the padded width
+VLLM_VOCAB_PAD = 64
+
+
+def vllm_vocab_width(vocab_size: int) -> int:
+    """The vocabulary width vLLM splits across ranks: the checkpoint's vocabulary, padded."""
+    return (vocab_size + VLLM_VOCAB_PAD - 1) // VLLM_VOCAB_PAD * VLLM_VOCAB_PAD
+
+
+def check_vocab_split(padded_vocab: int, tp_size: int) -> None:
+    """Validate a vocab-parallel split of a quantized head (or the tied embedding served from it).
+
+    `padded_vocab` is vLLM's padded width (`vllm_vocab_width`). Vocab-parallel layers split into equal
+    shards that vLLM indexes, so no uneven split here: every rank's share must be whole Hadamard blocks.
+    """
+    check_tp_split(padded_vocab, tp_size, "lm_head vocab")
 
 
 def uneven_bounds(dim_size: int, tp_rank: int, tp_size: int, what: str = "dimension") -> tuple[int, int]:

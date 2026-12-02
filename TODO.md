@@ -236,6 +236,8 @@ have the plugin fill the rows past the checkpoint's end with zero-valued blocks;
 discarded by vLLM's existing padding mask. The alternative, an uneven split at block boundaries,
 fights vLLM's equal-shard vocab layout. Evidence: [docs/tensor-parallel.md](docs/tensor-parallel.md),
 *Vocab-parallel `lm_head`* (the rule, and MiniCPM5 as the aligned case).
+When it lands, change the rule in `format.check_vocab_split` (both `lm_head.py` and `exl3-tp-preflight`
+judge by it) and update `tests/test_tools.py`'s vocab case, which pins today's refusal.
 
 ## `tp-uneven-blocks` — Balance an uneven expert split (the split itself is done)
 
@@ -249,6 +251,7 @@ shared so every rank keeps equal expert bytes in VRAM (`_host_quota`), which sto
 an equal count each had left rank 0 2.3 GiB fuller, and KV is sized to the fullest rank; the prefill staging windows
 (a layer's hosted rows each) count in the equal bytes. Rank 0 now covers 33% and rank 1 51%; KV 330K -> 507K tokens on
 the 2.05bpw body (user config, MTP off), decode 45.7 against 46.8 t/s; ~0.1 GiB of per-expert scales stays uneven.
+`exl3-tp-preflight` reports these splits (2026-12-01), judged by the loaders' own `format.split_kind`.
 
 **Open: the imbalance.** Rank 0 does 3 of each expert's 5 blocks and, with equal VRAM over 1.5x the expert bytes, its
 expert cache covers less (54% against 84%): 209 us per decode MoE call against 122, ~2 ms a token, ~8% of decode at

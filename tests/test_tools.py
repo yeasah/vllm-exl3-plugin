@@ -84,6 +84,57 @@ class PreflightTest(unittest.TestCase):
         self.assertTrue(r["degrees"][4]["usable"])
         self.assertEqual(r["degrees"][8]["blocked"], 1)
 
+    def verdict(self, module, width, tp, config=None, row=True):
+        dims = (width, 2048) if row else (2048, width)
+        r = tp_preflight.preflight(self.shapes(**{module: dims}), (tp,), config)
+        return r["shapes"][0]["verdicts"][tp], r["degrees"][tp]
+
+    def test_routed_experts_split_unevenly_by_stored_width(self):
+        # Qwen4Exp at TP=2, run on hardware: 640 = 5 blocks, dealt 3 + 2
+        v, d = self.verdict("model.layers.0.mlp.experts.3.down_proj", 640, 2)
+        self.assertEqual((v, d["usable"], d["busiest"]), ("uneven", True, 1.2))
+        # Laguna at TP=8: 4 blocks cannot feed 8 ranks
+        self.assertEqual(self.verdict("model.layers.0.mlp.experts.3.down_proj", 512, 8)[0], "no")
+
+    def test_dense_mlp_is_judged_at_vllms_width(self):
+        # gemma-4-26B: stores 2176 (17 blocks, which would deal 9 + 8), but vLLM builds the layer 2112 wide,
+        # which is not whole blocks, so the load refuses it at any degree
+        gemma = {"text_config": {"intermediate_size": 2112, "hidden_activation": "gelu_pytorch_tanh"}}
+        v, d = self.verdict("model.language_model.layers.0.mlp.down_proj", 2176, 2, gemma)
+        self.assertEqual(v, "no")
+        self.assertFalse(d["usable"])
+        # whole blocks at vLLM's width: uneven under a channel-pairwise activation
+        glm = {"intermediate_size": 13696, "hidden_act": "silu"}
+        self.assertEqual(self.verdict("model.layers.0.mlp.down_proj", 13696, 2, glm)[0], "uneven")
+
+    def test_dense_mlp_uneven_split_waits_on_the_activation(self):
+        width = 640
+        v, d = self.verdict("model.layers.0.mlp.gate_proj", width, 2, {"hidden_act": "relu2"}, row=False)
+        self.assertEqual(v, "uneven?")
+        self.assertTrue(d["provisional"])
+        sparse = {"hidden_activation": "gelu_pytorch_tanh", "activation_sparsity_pattern": [0.95, 0.0]}
+        self.assertEqual(self.verdict("model.layers.0.mlp.gate_proj", width, 2, sparse, row=False)[0], "no")
+
+    def test_vocab_is_judged_at_vllms_padded_width(self):
+        self.assertEqual(self.verdict("lm_head", 151936, 2, row=False)[0], "no")      # Qwen3: 1187 blocks
+        # stored 131072 halves into whole blocks, but vLLM pads 131000 only to 131008, which does not
+        self.assertEqual(self.verdict("lm_head", 131072, 2, row=False)[0], "ok")
+        self.assertEqual(self.verdict("lm_head", 131072, 2, {"vocab_size": 131000}, row=False)[0], "no")
+
+    def test_kv_heads_replicate_past_their_count(self):
+        # MiniCPM5: 2 KV heads of 128; at TP=4 each rank holds one whole head
+        kv2 = {"num_key_value_heads": 2}
+        self.assertEqual(self.verdict("model.layers.0.self_attn.k_proj", 256, 4, kv2, row=False)[0], "ok")
+        self.assertEqual(self.verdict("model.layers.0.self_attn.k_proj", 256, 3, kv2, row=False)[0], "no")
+        self.assertEqual(self.verdict("model.layers.0.self_attn.k_proj", 256, 4, row=False)[0], "no")
+
+    def test_embedding_tables_are_listed_not_judged(self):
+        shapes = {"model.embed_tokens.trellis": [248320, 520],
+                  **self.shapes(**{"model.layers.0.self_attn.q_proj": (1024, 2048)})}
+        r = tp_preflight.preflight(shapes, (2,))
+        self.assertEqual(r["tables"], ["model.embed_tokens.trellis"])
+        self.assertTrue(r["degrees"][2]["usable"])
+
     def test_unclassified_and_fused_are_not_judged(self):
         shapes = self.shapes(**{
             "model.layers.0.linear_attn.in_proj_qkv": (1024, 3072),

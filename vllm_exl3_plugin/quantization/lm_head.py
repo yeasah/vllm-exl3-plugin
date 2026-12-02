@@ -70,7 +70,7 @@ class EXL3LMHeadMethod(EXL3LinearMethod):
         if tp_size > 1:
             # Same rule as every other output split: a slice that is not a whole
             # number of Hadamard blocks is silently wrong, not an error.
-            format.check_tp_split((last - first) * tp_size, tp_size, "lm_head vocab")
+            format.check_vocab_split((last - first) * tp_size, tp_size)
 
         # The layer's own weight_loader cannot drive EXL3's layout; see module
         # docstring. Deliberately dropped rather than wrapped.

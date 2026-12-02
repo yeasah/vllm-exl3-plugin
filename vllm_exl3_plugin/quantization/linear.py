@@ -334,10 +334,11 @@ class EXL3LinearMethod(LinearMethodBase):
             widths = list(output_partition_sizes)
         else:
             return False
-        if all(format.is_had_aligned(w) for w in widths):
-            return False            # the equal split is already whole blocks
-        return all(format.is_had_aligned(w * tp_size) and (w * tp_size) // format.HAD_BLOCK >= tp_size
-                   for w in widths)
+        try:
+            kinds = [format.split_kind(w * tp_size, tp_size, uneven=True) for w in widths]
+        except format.EXL3FormatError:
+            return False            # not whole blocks at all: _validate_tp refuses it, naming the dimension
+        return "uneven" in kinds
 
     @staticmethod
     def _validate_tp(layer, input_size_per_partition, output_partition_sizes) -> None:

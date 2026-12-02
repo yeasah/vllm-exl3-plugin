@@ -66,15 +66,18 @@ whichever sub-tensor carries it (trellis dim 1 or 0, `svh`, `suh`).
 
 That padding also decides which degrees are legal, and the answer differs per
 checkpoint because the stored widths do. `exl3-tp-preflight` computes it
-from safetensors headers alone — no GPU, no weights — so it can be run before
-renting anything:
+from safetensors headers and config.json alone — no GPU, no weights — so it can
+be run before renting anything. It judges each width where the plugin does, by
+the same `format` rules (`split_kind`, `check_vocab_split`): routed experts at
+their stored width, dense MLPs and the vocabulary at vLLM's, and KV projections
+as whole heads once the degree reaches the KV head count (vLLM replicates them):
 
 | checkpoint | TP=2 | TP=4 | TP=8 | first blocker |
 |---|---|---|---|---|
 | Llama-3.2-1B | ok | **no** | no | `lm_head` 128256 (odd multiple of 128 at tp4) |
-| Laguna-XS-2.1 | ok | ok | **no** | expert intermediate 512 -> 64 |
-| Qwen3.5-35B-A3B | ok | ok | **no** | `k_proj` 512 -> 64 |
-| gemma-4-26B-A4B | **no** | no | no | dense `mlp` 2176 = 17x128 |
+| Laguna-XS-2.1 | ok | ok | **no** | expert intermediate 512 = 4 blocks, for 8 ranks |
+| Qwen3.5-35B-A3B | ok | ok | **no** | expert intermediate 512, and `lm_head` 248320 |
+| gemma-4-26B-A4B | **no** | no | no | dense `mlp` 2112 to vLLM (stored 2176), not whole blocks |
 
 `format.shard_bounds` enforces the 128-wide Hadamard rule, so an illegal degree
 raises at load rather than silently computing the wrong thing.
@@ -108,9 +111,11 @@ A dense model can reach TP=8: `gemma-4-31B-it-exl3` @3.00bpw clears every
 dimension, including its 262144 vocab.
 
 **gemma-4-26B cannot be tensor-parallel at any degree.** Its routed experts
-split fine at TP=2 (768 -> 384), but the *dense* MLP in the same model is 2176
-wide — seventeen Hadamard blocks, an odd multiple, which no even split can
-divide. That is not visible from the expert dimensions, from `config.json`, or
+split fine at TP=2 (768 -> 384), but the *dense* MLP in the same model is 2112
+wide to vLLM, which builds the layer from `config.json`; exllamav3 stored it
+padded to 2176. An uneven split by whole blocks (`tp-uneven-blocks`) would deal
+the stored seventeen blocks 9 + 8, but vLLM's width is not whole blocks at all,
+so no split of it is exact. That is not visible from the expert dimensions or
 from model size, which is exactly why the preflight exists. An earlier version of
 this table claimed gemma was usable at TP=2 on the strength of its expert width
 alone; it is not.
@@ -318,7 +323,9 @@ split — then compares against unsharded execution of the same layer:
   a different tile shape, changing the fp16 accumulation order over `k`.
 - **Row split** at TP=2 and TP=4 matches after summation.
 - **A sub-block split corrupts**, as above.
-- `shard_bounds` rejects uneven and sub-128 splits.
+- `shard_bounds` rejects sub-128 splits, and splits that are whole blocks but
+  not equal ones unless the caller allows dealing them out unevenly (MLP
+  intermediates only, `tp-uneven-blocks`).
 
 ## What is validated
 
@@ -387,8 +394,8 @@ architecture, vLLM version and checkpoint:
    to -0.4566 without changing which token was chosen), consistent with the
    tile-shape-dependent fp16 accumulation noise already characterized for
    dense models, not a sharding bug. `exl3-tp-preflight` correctly rejects
-   TP=8 for this checkpoint (narrow expert/KV dimensions), which was not
-   attempted.
+   TP=8 for this checkpoint (narrow expert dimensions and vocabulary), which was
+   not attempted.
 8. **TP=8 with CUDA graphs is also token-identical**, same checkpoint
    (`gemma-4-31b-it-exl3` @3.00bpw), same box. Both capture passes (51
    PIECEWISE shapes, then 35 FULL shapes) completed cleanly per worker, and
@@ -425,7 +432,10 @@ architecture, vLLM version and checkpoint:
    execution modes are now covered for that one checkpoint (see "What is
    validated" #5 and #8); no other checkpoint on hand clears TP=8 preflight
    (`gemma-4-12B`, `Qwen3.5-9B`, `Qwen3.6-27B` are each blocked by 1-8 tensors)
-   -- closing this needs a checkpoint not yet downloaded.
+   -- closing this needs a checkpoint not yet downloaded. Since the preflight
+   learned KV head replication and uneven MLP splits (2026-12-01), LFM3-1.7B
+   clears TP=8 evenly and GLM-4.1V-9B and Muse-Glimmer-30B-assistant clear it
+   with an uneven dense MLP; none of the three has been run.
 4. **Expert parallelism**, which remains refused at the kernel level
    regardless of TP degree (see "What blocks high TP degrees") -- a
    development gap, not something more hardware time closes.
