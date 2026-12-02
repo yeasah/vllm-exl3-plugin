@@ -42,6 +42,28 @@ class CheckpointTest(unittest.TestCase):
                 with self.assertRaises(_checkpoint.SnapshotNotFound):
                     _checkpoint.resolve("org/absent")
 
+    def test_resolve_honours_a_revision(self):
+        # Two bit-rate branches cached, as EXL3 repos publish them; by weight count alone the 3-shard one wins
+        with tempfile.TemporaryDirectory() as cache:
+            repo = os.path.join(cache, "models--org--m")
+            for branch, commit, shards in (("3.00bpw", "aaa111", 3), ("4.00bpw", "abb222", 1)):
+                os.makedirs(os.path.join(repo, "snapshots", commit))
+                for i in range(shards):
+                    open(os.path.join(repo, "snapshots", commit, f"m{i}.safetensors"), "w").close()
+                os.makedirs(os.path.join(repo, "refs"), exist_ok=True)
+                with open(os.path.join(repo, "refs", branch), "w") as f:
+                    f.write(commit)
+            snap = lambda c: os.path.join(repo, "snapshots", c)  # noqa: E731
+            with mock.patch.object(_checkpoint, "hub_cache", return_value=cache):
+                self.assertEqual(_checkpoint.resolve("org/m"), snap("aaa111"))
+                self.assertEqual(_checkpoint.resolve("org/m", "4.00bpw"), snap("abb222"))
+                self.assertEqual(_checkpoint.resolve("org/m", "abb"), snap("abb222"))
+                for bad in ("5.00bpw", "a"):                                  # unknown; ambiguous prefix
+                    with self.assertRaises(_checkpoint.SnapshotNotFound):
+                        _checkpoint.resolve("org/m", bad)
+                with self.assertRaises(ValueError):
+                    _checkpoint.resolve(cache, "4.00bpw")
+
     def test_local_tensors_reads_shapes_and_bytes(self):
         with tempfile.TemporaryDirectory() as d:
             write_safetensors(os.path.join(d, "model.safetensors"),

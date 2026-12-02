@@ -262,13 +262,15 @@ def main(argv=None) -> int:
     ap.add_argument("degrees", nargs="*", type=int, help=f"TP degrees to judge (default "
                     f"{' '.join(map(str, DEFAULT_DEGREES))})")
     ap.add_argument("--remote", action="store_true", help="read metadata from the Hub")
-    ap.add_argument("--revision", default=None)
+    ap.add_argument("--revision", default=None,
+                    help="branch, tag or commit: of the Hub repo, or of the local cache (EXL3 repos "
+                    "keep one branch per bit rate)")
     ap.add_argument("--json", action="store_true", help="emit the verdicts as JSON")
     args = ap.parse_args(argv)
 
     try:
         tensors, where, config = _checkpoint.tensors_for(args.target, args.remote, args.revision)
-    except _checkpoint.SnapshotNotFound as e:
+    except (_checkpoint.SnapshotNotFound, ValueError) as e:
         ap.exit(2, f"{ap.prog}: {e}\n")
     shapes = trellis_shapes(tensors)
     if not shapes:

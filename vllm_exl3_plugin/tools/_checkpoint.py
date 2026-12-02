@@ -30,17 +30,36 @@ def hub_cache() -> str:
     return os.path.join(home, "hub")
 
 
-def resolve(target: str) -> str:
-    """A directory as given, or the snapshot of HF repo `target` that actually holds weights.
+def resolve(target: str, revision: str | None = None) -> str:
+    """A directory as given, or the local snapshot of HF repo `target` at `revision` (a branch or
+    tag the cache has a ref for, or a commit hash or unique prefix of one).
 
-    A repo often has several snapshots: fetching one file at a different revision (a
-    `processor_config.json`, say) leaves a snapshot directory containing only that file.
-    Choosing by name would pick it about half the time, so choose by weight count instead.
+    Without `revision`, the snapshot that actually holds weights. A repo often has several
+    snapshots: fetching one file at a different revision (a `processor_config.json`, say) leaves
+    a snapshot directory containing only that file. Choosing by name would pick it about half
+    the time, so choose by weight count instead. EXL3 repos publish one branch per bit rate,
+    though, so with more than one cached that is an arbitrary pick: pass `revision`.
     """
     if os.path.isdir(target):
+        if revision:
+            raise ValueError(f"{target!r} is a directory; a revision applies to a repo id")
         return target
-    hits = sorted(glob.glob(os.path.join(
-        hub_cache(), "models--" + target.replace("/", "--"), "snapshots", "*")))
+    repo = os.path.join(hub_cache(), "models--" + target.replace("/", "--"))
+    if revision:
+        try:
+            with open(os.path.join(repo, "refs", revision)) as f:
+                revision = f.read().strip()
+        except OSError:
+            pass                    # not a ref the cache knows, so a commit hash or prefix
+        hits = glob.glob(os.path.join(repo, "snapshots", glob.escape(revision) + "*"))
+        if len(hits) != 1:
+            raise SnapshotNotFound(
+                f"{'no' if not hits else 'ambiguous'} local snapshot of {target!r} at revision "
+                f"{revision!r} under {hub_cache()}")
+        if not glob.glob(os.path.join(hits[0], "*.safetensors")):
+            raise SnapshotNotFound(f"the local snapshot of {target!r} at {revision!r} contains no safetensors")
+        return hits[0]
+    hits = sorted(glob.glob(os.path.join(repo, "snapshots", "*")))
     if not hits:
         raise SnapshotNotFound(f"no local snapshot for {target!r} under {hub_cache()}")
     n, best = max((len(glob.glob(os.path.join(h, "*.safetensors"))), h) for h in hits)
@@ -107,5 +126,5 @@ def tensors_for(target: str, remote: bool = False, revision: str | None = None):
     if remote:
         return (remote_tensors(target, revision), f"{target}@{revision or 'main'} (hub metadata)",
                 remote_config(target, revision))
-    d = resolve(target)
+    d = resolve(target, revision)
     return local_tensors(d), d, load_config(d)
