@@ -368,6 +368,42 @@ def collect_metadata(job, qbench, gguf_kld=False):
                                     'raw_excess': excess.get('raw') })
     return data
 
+_CANONICAL = {}
+
+def canonical_repo(repo):
+    """The Hub's own spelling of a repo id. The Hub answers to any capitalisation, but the HF cache names each repo's
+    directory by the id as typed and shares no blobs between directories, and qbench keys a checkpoint by that id:
+    Qwen/Qwen3.8-27B-FP8 and Qwen/Qwen3.8-27B-fp8 were two full 29 GB copies of one commit, scored as two
+    checkpoints (2026-12-03). A local path, a bare word, or no network (HF_HUB_OFFLINE) passes through unchanged."""
+    from huggingface_hub import constants
+    if not repo or repo.count("/") != 1 or os.path.exists(repo) or constants.HF_HUB_OFFLINE:
+        return repo
+    if repo not in _CANONICAL:
+        try:
+            _CANONICAL[repo] = HfApi().model_info(repo).id
+        except Exception as e:
+            print(f"=== {repo}: no canonical id from the Hub ({type(e).__name__}); used as given ===")
+            _CANONICAL[repo] = repo
+        if _CANONICAL[repo] != repo:
+            print(f"=== {repo} is {_CANONICAL[repo]} on the Hub: using that spelling ===")
+    return _CANONICAL[repo]
+
+#: Every option that names a repo, and what separates the repo from the rest of its value (None: the whole value)
+REPO_OPTIONS = (("model", None), ("generator", None), ("threshold", "@"), ("threshold_gguf", "@"), ("reference", ":"),
+                ("reference_gguf", None), ("reference_hf", "@"), ("trust_remote_code", None), ("card", None))
+
+def canonicalize_args(args):
+    """Every repo an invocation names, in the Hub's spelling, before any path, label or cache key derives from one
+    (quant.py and evals.py both call this straight after parsing)"""
+    for name, sep in REPO_OPTIONS:
+        v = getattr(args, name, None)
+        if not v:
+            continue
+        def fix(x, sep=sep):
+            head, s, tail = x.partition(sep) if sep else (x, "", "")
+            return canonical_repo(head) + s + tail
+        setattr(args, name, [fix(x) for x in v] if isinstance(v, list) else fix(v))
+
 def ref_label(repo, branch):
     return f"ref:{repo}@{branch}"
 
@@ -1042,6 +1078,11 @@ def scored_provenance(job):
             for bs in ref.get("ladders", {}).values():
                 for b, path in bs.items():
                     arms[ref_label(ref["repo"], b)] = path
+    return provenance_of(job, arms)
+
+def provenance_of(job, arms):
+    """scored_provenance's rows for {label: source} (as scored_identity reads one), looked up once and kept in
+    main/provenance.json"""
     cache_file = os.path.join(job.main, "provenance.json")
     cache = json.load(open(cache_file)) if os.path.isfile(cache_file) else {}
     api, rows, changed = None, [], False
@@ -1802,7 +1843,7 @@ def qbench_project(job, args, slice_, arms, results=None):
         project["test_trace"] = os.path.abspath(job.eval_trace(slice_))
     return project
 
-def qbench_parallel(job, args, sl, sl_arms, slots, script, out=None):
+def qbench_parallel(job, args, sl, sl_arms, slots, script, out=None, project=None):
     """One slice over several GPUs: the bf16 reference and noise floor first, alone (two scorers
     missing the cache together would each compute it), then the quants split across the GPUs
     reading it from the shared cache, then their results merged into qb_<slice>.json in arm
@@ -1817,7 +1858,9 @@ def qbench_parallel(job, args, sl, sl_arms, slots, script, out=None):
     and left the card mostly idle (2026-11-20). A scorer keeps row states on the card up to half its free VRAM, read
     at each pass, so two reading the same card would each claim the same half: each sharer gets a fixed share of
     that half instead (QBENCH_STATE_BUDGET_GB; one set by hand wins). Past its budget a row waits in host memory,
-    which costs time, not results. Whether two scorers fit at all is the operator's call, as for conversions."""
+    which costs time, not results. Whether two scorers fit at all is the operator's call, as for conversions.
+    `project` builds each part's project in place of qbench_project (evals.py's, whose arms carry their own engines)."""
+    project = project or qbench_project
     part_dir = os.path.join(job.main, "_qbench_parts")
     os.makedirs(part_dir, exist_ok=True)
     budgets = {}
@@ -1825,7 +1868,7 @@ def qbench_parallel(job, args, sl, sl_arms, slots, script, out=None):
         yml = os.path.join(part_dir, f"qbench-{sl}-{name}.yaml")
         res = os.path.join(part_dir, f"qb_{sl}-{name}.json")
         with open(yml, "w") as f:
-            yaml.safe_dump(qbench_project(job, args, sl, part_arms, results=res), f, sort_keys=False)
+            yaml.safe_dump(project(job, args, sl, part_arms, results=res), f, sort_keys=False)
         env = {**gpu_env(slot), **({"QBENCH_STATE_BUDGET_GB": budgets[slot]} if slot in budgets else {})}
         rc = run_logged([ "python3", script, yml, "-d", "0" ], job.log(f"qbench-{sl}-{name}"), env, echo=False)
         return res if rc == 0 and os.path.isfile(res) else None
@@ -4198,6 +4241,76 @@ def write_qbench_script(job, rec):
                 f"exec {'env ' + env + ' ' if env else ''}{rec['command']}\n")
     os.chmod(path, 0o755)
 
+def baseline_args(p):
+    """`baseline`'s options, shared with evals.py"""
+    p.add_argument('-b', '--bits', default='3:5',
+                   help="rungs to convert uncalibrated. Default: one at 3 bpw (H5). Better: the ladder's own "
+                        "lowest rung, named as the ladder names it (-b 3.5:5 for a ladder from 3.50bpw-H5): "
+                        "that is where a failed calibration shows most, and qbench's canary then compares at "
+                        "the same rate. A card with an EXL3 --reference needs the baseline to cover every "
+                        "compared rate (qbench refuses otherwise): pass the ladder, e.g. -b 2.5:5,3:5,3.5:5,4,5,6. "
+                        "Only `measure --rfn-anchor probe` (not the default) wants an integer rate")
+    p.add_argument('-d', '--device', default='0',
+                   help='GPUs, e.g. 0 or 0,1,2,3: one conversion per GPU at a time; list a GPU twice for two on it (nvidia-smi numbering)')
+    p.add_argument('--retries', type=int, default=2)
+    p.add_argument('--embed-bits', default='auto',
+                   help="token embedding, as for quantize (and it must match it: a baseline should differ "
+                        "from its rung only in calibration): 'auto' is the trellis ladder, 16 keeps it dense")
+    p.add_argument('--replace-mismatched', action='store_true',
+                   help="rebuild present rungs whose embedding is not the ladder's, moving each aside to "
+                        "<rung>.eb<K> first (baselines converted before 2026-11-11 kept a bf16 embedding)")
+    p.add_argument('--generator', default=False, action=argparse.BooleanOptionalAction,
+                   help='also the uncalibrated 8bpw calibration generator (models with a chat template); '
+                        'only `traces --generator uncalibrated` uses it, and builds it itself if missing')
+    p.add_argument('--allow-converter-mismatch', action='store_true',
+                   help='reuse rungs a different (or unrecorded) converter made, this run only')
+    p.add_argument('--adopt-converter', action='store_true',
+                   help='record the current converter on present rungs (and the generator) that carry no '
+                        'record, once you have checked the converter has not changed since they were made; '
+                        'a record of a different converter only with --reviewed')
+    p.add_argument('--reviewed', default=None, metavar='WHAT',
+                   help="with --adopt-converter: adopt rungs recorded under a different converter, after "
+                        "reading its diff since then; WHAT is what you found (\"4bff9eb..0705af6: MoE "
+                        "calibration switches and the tie flag, neither applies to this dense model\"), kept "
+                        "in each rung's record with the old one")
+
+# Every trace command generates text the same way, so they take the same options: which model writes it, through
+# which engine, on which GPUs. Only the calibration can also use the uncalibrated 8bpw EXL3 stand-in.
+def trace_args(p):
+    p.add_argument('-d', '--device', default=None,
+                   help='GPUs to generate on, e.g. 0,1 (default: all visible); with cal-traces --uncalibrated the '
+                        "stand-in's conversion uses the first")
+    p.add_argument('--generator', default=None,
+                   help='repo or path that writes the trace (default: the base model, bf16). Where bf16 does not '
+                        'fit, the FP8 release with --backend vllm. Never an EXL3 checkpoint')
+    # vLLM: substantially faster on TP>1 and never measurably slower
+    p.add_argument('--backend', default='vllm', choices=['exllamav3', 'vllm', 'openai'],
+                   help='engine (default vllm: one engine per ctx_trace process, with --vllm-args); openai: an '
+                        'OpenAI-compatible completions endpoint, with --openai-args, which needs only the '
+                        "generator's config and tokenizer here")
+    p.add_argument('--openai-args', default='{}',
+                   help='openai backend, JSON: base_url and model (required), api_key_env (default OPENAI_API_KEY), '
+                        'body (merged into every request), concurrency, attempts, timeout. OpenRouter pinned to '
+                        'one provider: \'{"base_url": "https://openrouter.ai/api/v1", "model": "qwen/qwen3.8-27b", '
+                        '"api_key_env": "OPENROUTER_API_KEY", "body": {"provider": {"only": ["mancer/fp8"]}}}\'')
+    p.add_argument('--vllm-args', default='{}',
+                   help='vLLM engine arguments, JSON. Qwen3.8-27B-FP8 on 2x16 GB: '
+                        '\'{"max_num_batched_tokens": 1024, "enforce_eager": true, "gpu_memory_utilization": 0.968}\'')
+    p.add_argument('--retries', type=int, default=2)
+    p.add_argument('--sampling-profile', default=None,
+                   help='JSON of sampling modes and per-conversation rules (default: '
+                        'quantization/sampling/<org>__<model>.json, else the base model\'s '
+                        'generation_config.json; "exllamav3-default" for exllamav3\'s own)')
+
+def recall_args(p):
+    """`recall-slice`'s options, shared with evals.py"""
+    p.add_argument('-d', '--device', default='0', help='GPU for the reference pass')
+    p.add_argument('--min-p', type=float, default=0.7, help="reference probability a known answer must reach")
+    p.add_argument('--min-questions', type=int, default=300, help="fewer confident questions than this is a refusal")
+    p.add_argument('--allow-thin', action='store_true', help="write a slice under --min-questions anyway")
+    p.add_argument('--logit_cache', default=None, help="as for qbench: share it, so scoring the slice reuses this pass")
+    p.add_argument('--logit_cache_size', default=200, type=int, help='cap in GB')
+
 def main():
     parser = argparse.ArgumentParser(description="EXL3 quantization pipeline. Usual order: baseline, eval-traces, cal-traces, "
                                      "measure, (yaqa-traces, yaqa), quantize, qbench, card, upload")
@@ -4212,66 +4325,10 @@ def main():
 
     cmd_baseline = subparsers.add_parser('baseline', help="uncalibrated conversions: the card's baseline ladder and "
                                          "the calibration generator (single-GPU jobs, spread over -d)")
-    cmd_baseline.add_argument('-b', '--bits', default='3:5',
-                              help="rungs to convert uncalibrated. Default: one at 3 bpw (H5). Better: the ladder's own "
-                                   "lowest rung, named as the ladder names it (-b 3.5:5 for a ladder from 3.50bpw-H5): "
-                                   "that is where a failed calibration shows most, and qbench's canary then compares at "
-                                   "the same rate. A card with an EXL3 --reference needs the baseline to cover every "
-                                   "compared rate (qbench refuses otherwise): pass the ladder, e.g. -b 2.5:5,3:5,3.5:5,4,5,6. "
-                                   "Only `measure --rfn-anchor probe` (not the default) wants an integer rate")
-    cmd_baseline.add_argument('-d', '--device', default='0',
-                              help='GPUs, e.g. 0 or 0,1,2,3: one conversion per GPU at a time; list a GPU twice for two on it (nvidia-smi numbering)')
-    cmd_baseline.add_argument('--retries', type=int, default=2)
-    cmd_baseline.add_argument('--embed-bits', default='auto',
-                              help="token embedding, as for quantize (and it must match it: a baseline should differ "
-                                   "from its rung only in calibration): 'auto' is the trellis ladder, 16 keeps it dense")
-    cmd_baseline.add_argument('--replace-mismatched', action='store_true',
-                              help="rebuild present rungs whose embedding is not the ladder's, moving each aside to "
-                                   "<rung>.eb<K> first (baselines converted before 2026-11-11 kept a bf16 embedding)")
-    cmd_baseline.add_argument('--generator', default=False, action=argparse.BooleanOptionalAction,
-                              help='also the uncalibrated 8bpw calibration generator (models with a chat template); '
-                                   'only `traces --generator uncalibrated` uses it, and builds it itself if missing')
-    cmd_baseline.add_argument('--allow-converter-mismatch', action='store_true',
-                              help='reuse rungs a different (or unrecorded) converter made, this run only')
-    cmd_baseline.add_argument('--adopt-converter', action='store_true',
-                              help='record the current converter on present rungs (and the generator) that carry no '
-                                   'record, once you have checked the converter has not changed since they were made; '
-                                   'a record of a different converter only with --reviewed')
-    cmd_baseline.add_argument('--reviewed', default=None, metavar='WHAT',
-                              help="with --adopt-converter: adopt rungs recorded under a different converter, after "
-                                   "reading its diff since then; WHAT is what you found (\"4bff9eb..0705af6: MoE "
-                                   "calibration switches and the tie flag, neither applies to this dense model\"), kept "
-                                   "in each rung's record with the old one")
+    baseline_args(cmd_baseline)
     cmd_baseline.set_defaults(func=do_baseline)
 
 
-    # Every trace command generates text the same way, so they take the same options: which model writes it, through
-    # which engine, on which GPUs. Only the calibration can also use the uncalibrated 8bpw EXL3 stand-in.
-    def trace_args(p):
-        p.add_argument('-d', '--device', default=None,
-                       help='GPUs to generate on, e.g. 0,1 (default: all visible); with cal-traces --uncalibrated the '
-                            "stand-in's conversion uses the first")
-        p.add_argument('--generator', default=None,
-                       help='repo or path that writes the trace (default: the base model, bf16). Where bf16 does not '
-                            'fit, the FP8 release with --backend vllm. Never an EXL3 checkpoint')
-        # vLLM: substantially faster on TP>1 and never measurably slower
-        p.add_argument('--backend', default='vllm', choices=['exllamav3', 'vllm', 'openai'],
-                       help='engine (default vllm: one engine per ctx_trace process, with --vllm-args); openai: an '
-                            'OpenAI-compatible completions endpoint, with --openai-args, which needs only the '
-                            "generator's config and tokenizer here")
-        p.add_argument('--openai-args', default='{}',
-                       help='openai backend, JSON: base_url and model (required), api_key_env (default OPENAI_API_KEY), '
-                            'body (merged into every request), concurrency, attempts, timeout. OpenRouter pinned to '
-                            'one provider: \'{"base_url": "https://openrouter.ai/api/v1", "model": "qwen/qwen3.8-27b", '
-                            '"api_key_env": "OPENROUTER_API_KEY", "body": {"provider": {"only": ["mancer/fp8"]}}}\'')
-        p.add_argument('--vllm-args', default='{}',
-                       help='vLLM engine arguments, JSON. Qwen3.8-27B-FP8 on 2x16 GB: '
-                            '\'{"max_num_batched_tokens": 1024, "enforce_eager": true, "gpu_memory_utilization": 0.968}\'')
-        p.add_argument('--retries', type=int, default=2)
-        p.add_argument('--sampling-profile', default=None,
-                       help='JSON of sampling modes and per-conversation rules (default: '
-                            'quantization/sampling/<org>__<model>.json, else the base model\'s '
-                            'generation_config.json; "exllamav3-default" for exllamav3\'s own)')
     for name, fn, helptext in (
             ("eval-traces", do_eval_traces, "the eval traces, from the base model (or --generator); needs only that "
                                             "model, so it can run alone on a box sized for it"),
@@ -4293,12 +4350,7 @@ def main():
 
     cmd_recall = subparsers.add_parser('recall-slice', help="choose the model's recall slice with one reference pass; "
                                        "refuses a model with too few confident questions, before any arm is scored")
-    cmd_recall.add_argument('-d', '--device', default='0', help='GPU for the reference pass')
-    cmd_recall.add_argument('--min-p', type=float, default=0.7, help="reference probability a known answer must reach")
-    cmd_recall.add_argument('--min-questions', type=int, default=300, help="fewer confident questions than this is a refusal")
-    cmd_recall.add_argument('--allow-thin', action='store_true', help="write a slice under --min-questions anyway")
-    cmd_recall.add_argument('--logit_cache', default=None, help="as for qbench: share it, so scoring the slice reuses this pass")
-    cmd_recall.add_argument('--logit_cache_size', default=200, type=int, help='cap in GB')
+    recall_args(cmd_recall)
     cmd_recall.set_defaults(func=do_recall_slice)
 
     cmd_measure = subparsers.add_parser('measure', help="per-tensor sensitivity on the calibration's own-voice rows and "
@@ -4527,6 +4579,7 @@ def main():
     cmd_upload.set_defaults(func=do_upload)
 
     args = parser.parse_args()
+    canonicalize_args(args)
     fetched = os.path.join(args.workdir, f"{args.model.split('/')[1]}-exl3", "FETCHED.json")
     if os.path.isfile(fetched) and args.func not in (do_card, do_fetch, do_upload):
         sys.exit(f"{os.path.dirname(fetched)} was made by `fetch` from the published repo and holds no weights: "
