@@ -49,7 +49,8 @@ A set is one evaluation, and `eval.json` defines it:
 - One fingerprint per trace: sha256 over its `vocab_size` and token rows. The file's bytes are not hashed, because
   publishing rewrites paths and indentation.
 
-Every run checks the fingerprint against what is on disk. A slice with no trace yet (the recall slice, chosen after
+Every run checks the fingerprint against what is on disk, and each slice's row count against the version's
+structure: cards published under earlier slice sizes (swe was once 40 conversations) cannot enter as version 1. A slice with no trace yet (the recall slice, chosen after
 the first series) joins the set. A changed trace, base commit or version is refused. Rescoring everything under it
 is a new evaluation, and should be started as a fresh set: the old one stays in the repo's history.
 
@@ -73,9 +74,14 @@ Run from `quantization/`, with `-m <org>/<model>` and optionally `-w` (default `
   - Labels are rewritten: the card's own rungs become `ref:<card>@<rev>` (published branches only), `thr:` becomes
     `ref:`, and the publisher's FP8 becomes `ref:<repo>@main` when main still holds the weights scored.
   - Rows the set already has are kept.
+  - A card from before `provenance.json` (Muse-Glimmer-30B) records no reference commit. Import refuses it and
+    suggests the commit its traces were generated at. `--base-revision` asserts a commit, which is then recorded
+    as the set's base. That is right only if qbench ran at the same commit as the trace generator.
 - `qbench`: adds members (`--reference`, `--reference-gguf` with `--gguf-quants` or `all`, `--reference-hf`), then
   scores every (member, slice) pair without a row.
   - The reference pass and noise floor run first. Members follow in batches of `--batch`, every slice per batch.
+  - GGUF members without sizes get them from the file, fetched and evicted like a batch's downloads. A card
+    records sizes only for its references, so an imported GGUF threshold arrives without them.
   - `--only` restricts a run to some members. `--rescore` scores members again, replacing their rows as the new
     ones arrive. `--rescore-moved` re-pins members whose revision now holds different weights.
 - `status`: missing rows, mixed reference passes or metrics, moved revisions (Hub lookup; `--offline` skips it),
