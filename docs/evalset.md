@@ -58,7 +58,11 @@ Two things vary within one evaluation, and both are recorded and reported rather
 
 - **Reference pass.** Each slice's rows record the id of the reference pass they were scored against: a hash of its
   self-score row. A reference recomputed later, possibly on another host, gets a new id when its numbers differ.
-  `status` flags a slice whose rows span several ids.
+  `status` flags a slice whose rows span several ids. Measured on Qwen3-0.6B (2026-12-03): the card's reference
+  against one recomputed on this host, five months of software apart, differed by 5e-5 in reference perplexity.
+  turboderp's 3.0bpw rescored against each moved by at most 0.07% of its excess KLD on the KLD slices, well
+  under wild's ~1% draw noise. On recall it moved 0.8% and `recall_retained` moved by one question (65.6% to
+  66.7%): recall thresholds short answers on confidence, so it is the slice where a mixed pass can show.
 - **qbench metrics version.** Each row records the version it was scored under (`m5r2`). Rows under an older version
   are kept, and `status` flags the mix. Rescore them explicitly if the metric change matters.
 

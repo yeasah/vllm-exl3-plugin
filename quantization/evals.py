@@ -559,15 +559,16 @@ def logit_budget(job, slices, ref_path):
     together, or the cache evicts one slice's logits for the next and the bf16 runs (and downloads) again."""
     total = 0
     for sl in slices:
-        st = Q.trace_stats(job, sl)
-        if not st:
-            continue
         if sl == "raw":
             cfg = load(os.path.join(ref_path, "config.json"), {})
             vocab = (cfg.get("text_config") or cfg).get("vocab_size", 0)
+            scored = Q.trace_stats(job, sl)[2]
         else:
-            vocab = load(job.eval_trace(sl), {}).get("vocab_size", 0)
-        total += st[2] * vocab * 2
+            # counted from the rows: not every trace records its token counts (the recall trace does not)
+            t = load(job.eval_trace(sl), {})
+            vocab = t.get("vocab_size", 0)
+            scored = sum(len(r.get("response_ids") or []) for r in t.get("rows", []))
+        total += scored * vocab * 2
     return total
 
 def run_series(job, args, ev, members, sl, arms, slots, script, build, tag):
