@@ -32,6 +32,8 @@
 #   tools/hfcache doctor             dangling refs, orphaned blobs, detached revs
 #   tools/hfcache doctor --fix-refs  delete dangling refs (nothing else)
 #   tools/hfcache doctor --rm-incomplete   delete `.incomplete` blobs (nothing else)
+#   tools/hfcache prune [PATTERN...] interactive: pick repos, revisions or files, see
+#                                    exactly what goes and what it frees, delete
 #
 # The two `doctor` mutations are deliberately separate switches. `hf cache
 # prune` fuses "drop incomplete downloads" with "drop revisions no ref points
@@ -40,7 +42,10 @@
 import argparse
 import json
 import os
+import re
+import shutil
 import sys
+import time
 from pathlib import Path
 
 # Files whose absence makes a revision unusable vs. merely incomplete. A
@@ -326,6 +331,682 @@ def cmd_doctor(args):
         print("\n(read-only; pass --fix-refs and/or --rm-incomplete to act)")
 
 
+# ---- prune
+#
+# What deleting something frees is not its size. Blobs are content-addressed
+# and shared: two bpw branches of one repo share their tokenizer and config,
+# and a revision that differs from `main` by a README shares everything. So
+# every node carries two numbers -- SIZE, the bytes it references, and FREES,
+# the bytes only it references -- and the selection total is computed from
+# the links themselves, since two revisions sharing a blob each free nothing
+# alone and free it together.
+
+WEIGHT_EXT = (".safetensors", ".gguf", ".bin", ".pt", ".pth", ".ckpt")
+WEIGHTISH = (
+    1 << 20
+)  # where a node has no weight files, ages come from files at least this big
+SHARD = re.compile(r"^(.*)-\d{5}-of-(\d{5})\.gguf$")
+
+
+class Node:
+    def __init__(self, kind, label, parent=None, repo=None):
+        self.kind, self.label, self.parent, self.repo = kind, label, parent, repo
+        self.children: list[Node] = []
+        self.links: set[Path] = set()  # snapshot entries under this node
+        self.extra: set[Path] = (
+            set()
+        )  # files removed outright: `.incomplete` and unreferenced blobs
+        self.rev = None  # a Revision, for kind "rev"
+        self.open = False
+        self.selected = False
+        self.size = self.frees = 0
+        self.added = self.used = None
+        self.inuse: dict[int, str] = {}
+        self.why: set[tuple[str, str]] = set()  # ("gate", entry) / ("job", job dir)
+        self.status = ""
+
+    def ancestors(self):
+        p = self.parent
+        while p:
+            yield p
+            p = p.parent
+
+    def descendants(self):
+        for c in self.children:
+            yield c
+            yield from c.descendants()
+
+    @property
+    def key(self):
+        return tuple(n.label for n in reversed([self, *self.ancestors()]))
+
+
+def resolve(link: Path) -> Path:
+    return Path(os.path.realpath(link))
+
+
+def open_files(root: Path) -> dict[Path, dict[int, str]]:
+    """{file under the cache: {pid: command}} for every file a process maps or
+    holds open: a served model's blobs, mmapped by vLLM or a scorer. Only our
+    own processes are readable, which is the set that matters here."""
+    out: dict[Path, dict[int, str]] = {}
+    root_s = str(root)
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        paths = set()
+        try:
+            with open(f"/proc/{pid}/maps") as f:
+                for line in f:
+                    p = line.rstrip("\n").split(maxsplit=5)
+                    if len(p) == 6 and p[5].startswith(root_s):
+                        paths.add(p[5])
+        except OSError:
+            continue
+        try:
+            for fd in os.listdir(f"/proc/{pid}/fd"):
+                t = os.readlink(f"/proc/{pid}/fd/{fd}")
+                if t.startswith(root_s):
+                    paths.add(t)
+        except OSError:
+            pass
+        if not paths:
+            continue
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                cmd = f.read().replace(b"\0", b" ").decode(errors="replace").strip()
+        except OSError:
+            cmd = "?"
+        for p in paths:
+            out.setdefault(Path(p.removesuffix(" (deleted)")), {})[int(pid)] = cmd[:120]
+    return out
+
+
+class PruneRepo:
+    """One repo's tree for the pruner, and the index every plan is computed
+    from: which snapshot links reach each blob."""
+
+    def __init__(self, repo: Repo, inuse, refs=None):
+        refs = refs or {}
+        self.repo = repo
+        self.links_of: dict[Path, set[Path]] = {}
+        self.stat: dict[Path, os.stat_result] = {}
+        node = self.node = Node("repo", repo.qualified, repo=self)
+        revs = []
+        for rev in repo.revisions:
+            if rev.dangling:
+                continue
+            rn = Node("rev", f"{rev.label} [{rev.commit[:8]}]", node, self)
+            rn.rev, rn.status = rev, rev.status
+            shards: dict[str, Node] = {}
+            for f in sorted(rev.path.rglob("*")):
+                if not (f.is_symlink() or f.is_file()):
+                    continue
+                rel = str(f.relative_to(rev.path))
+                self.links_of.setdefault(resolve(f), set()).add(f)
+                # a split GGUF is one quant: its shards are one node, never half a model
+                if m := SHARD.match(rel):
+                    if m.group(1) not in shards:
+                        shards[m.group(1)] = Node(
+                            "file",
+                            f"{m.group(1)}-*-of-{m.group(2)}.gguf "
+                            f"({int(m.group(2))} shards)",
+                            rn,
+                            self,
+                        )
+                        rn.children.append(shards[m.group(1)])
+                    shards[m.group(1)].links.add(f)
+                    continue
+                fn = Node("file", rel, rn, self)
+                fn.links = {f}
+                rn.children.append(fn)
+            rn.links = set().union(*(c.links for c in rn.children))
+            # what the project still uses: a whole revision, or single files of it
+            def used(rel, commit=rev.commit):
+                return refs.get((repo.dir.name, commit, rel), set())
+
+            wide = used(None)
+            for c in rn.children:
+                rels = (str(lk.relative_to(rev.path)) for lk in c.links)
+                c.why = wide.union(*(used(r) for r in rels))
+            rn.why = wide.union(*(c.why for c in rn.children))
+            revs.append(rn)
+        # One revision (a GGUF repo, a plain model): its files directly under the repo
+        if len(revs) == 1:
+            node.rev, node.status = revs[0].rev, revs[0].status
+            node.children = revs[0].children
+            for c in node.children:
+                c.parent = node
+        else:
+            node.children = revs
+        blobs = repo.dir / "blobs"
+        incomplete = {b for b in repo.incomplete}
+        orphans = set()
+        if blobs.is_dir():
+            orphans = {
+                b
+                for b in blobs.iterdir()
+                if b.is_file()
+                and b not in incomplete
+                and resolve(b) not in self.links_of
+            }
+        for kind, label, files in (
+            ("incomplete", "(incomplete downloads)", incomplete),
+            ("orphans", "(blobs no revision links)", orphans),
+        ):
+            if files:
+                pn = Node(kind, label, node, self)
+                pn.extra = set(files)
+                node.children.append(pn)
+        node.links = set().union(*(c.links for c in node.children), set())
+        node.extra = incomplete | orphans
+        node.why = set().union(*(c.why for c in node.children), set())
+        for n in [node, *node.descendants()]:
+            self.measure(n, inuse)
+
+    def st(self, p: Path):
+        if p not in self.stat:
+            try:
+                self.stat[p] = p.stat()
+            except OSError:
+                self.stat[p] = None
+        return self.stat[p]
+
+    def blobs(self, n: Node) -> set[Path]:
+        return {resolve(link) for link in n.links}
+
+    def freed_by(self, links: set[Path]) -> set[Path]:
+        """Blobs no link outside `links` reaches"""
+        return {b for b, ls in self.links_of.items() if ls <= links}
+
+    def measure(self, n: Node, inuse):
+        mine = self.blobs(n) | n.extra
+        sts = {b: s for b in mine if (s := self.st(b))}
+        n.size = sum(s.st_size for s in sts.values())
+        n.frees = sum(
+            sts[b].st_size for b in self.freed_by(n.links) if b in sts and b in mine
+        ) + sum(sts[e].st_size for e in n.extra if e in sts)
+        # ages from the node's weight files: a shared tokenizer or a rewritten config
+        # says nothing about when the weights came or were last read, and stray
+        # blobs date nothing but themselves
+        weights = {resolve(link) for link in n.links if link.name.endswith(WEIGHT_EXT)}
+        dated = [s for b, s in sts.items() if b in weights] or [
+            s
+            for b, s in sts.items()
+            if b not in n.extra or n.kind in ("incomplete", "orphans")
+        ]
+        big = [s for s in dated if s.st_size >= WEIGHTISH] or dated
+        if big:
+            n.added = max(s.st_mtime for s in big)
+            n.used = max(s.st_atime for s in big)
+        for b in mine:
+            n.inuse.update(inuse.get(resolve(b), {}))
+
+
+# ---- what the project itself still uses
+#
+# Two consumers hold checkpoints in the cache on purpose, and neither shows up
+# as an open file between runs: the dependency-bump gate (bench/suite.py names
+# every entry's model@revision), and an active quantization job, whose qbench
+# logit cache keys name every checkpoint it scored or compared against. A job
+# counts as active while it has a logit cache -- `quant.py clean --logits` is
+# what parking one does -- and a key only while its cache entry still exists.
+
+PROJECT = Path(__file__).resolve().parent.parent
+SNAPSHOT = re.compile(
+    r"/((?:models|datasets|spaces)--[^/]+)/snapshots/([0-9a-f]{40})(?:/(.+))?$"
+)
+CACHE_ENTRY = (("logits_", ""), ("results_", ".json"), ("kl_", ".safetensors"),
+               ("tokens_", ".safetensors"))
+
+
+def gate_refs(root: Path) -> tuple[dict, list[str]]:
+    """{(repo dir, commit, None): {("gate", label)}} for every bump-gate entry
+    whose revision is cached, resolved through the repo's own refs"""
+    out, notes = {}, []
+    try:
+        sys.path.insert(0, str(PROJECT))
+        from bench import suite
+    except Exception as e:  # noqa: BLE001 -- a broken checkout must not stop pruning
+        return out, [f"bump gate unreadable ({type(e).__name__}: {e}); not flagged"]
+    finally:
+        sys.path.remove(str(PROJECT))
+    entries = [*suite.ENTRIES, *getattr(suite, "PERF_ENTRIES", []),
+               *getattr(suite, "MARGIN_ENTRIES", [])]
+    for e in entries:
+        d = "models--" + e.model.replace("/", "--")
+        ref = root / d / "refs" / e.revision
+        if ref.is_file():
+            commit = ref.read_text().strip()
+        elif re.fullmatch(r"[0-9a-f]{40}", e.revision):
+            commit = e.revision
+        else:
+            continue
+        out.setdefault((d, commit, None), set()).add(("gate", e.label))
+    return out, notes
+
+
+def job_refs(workdirs) -> dict:
+    """{(repo dir, commit, file or None): {("job", job dir)}} from the logit
+    cache manifests of the jobs under each workdir"""
+    out = {}
+    for w in workdirs:
+        for mf in sorted(Path(w).glob("*/_logit_cache/qbench/manifest.json")):
+            job = mf.parents[2].name
+            try:
+                manifest = json.loads(mf.read_text())
+            except (OSError, ValueError):
+                continue
+            present = set()
+            for f in os.listdir(mf.parent):
+                for pre, suf in CACHE_ENTRY:
+                    if f.startswith(pre) and f.endswith(suf):
+                        present.add(f[len(pre): len(f) - len(suf) if suf else None])
+            for key, e in manifest.items():
+                m = SNAPSHOT.search(os.path.normpath(e.get("source") or ""))
+                if key in present and m:
+                    out.setdefault(m.groups(), set()).add(("job", job))
+    return out
+
+
+def load_prune(patterns, workdirs=()) -> list[PruneRepo]:
+    root = cache_root()
+    inuse = open_files(Path(os.path.realpath(root)))
+    refs, _ = gate_refs(root)
+    for k, v in job_refs(workdirs).items():
+        refs.setdefault(k, set()).update(v)
+    return [PruneRepo(r, inuse, refs) for r in load_repos(patterns)]
+
+
+class Plan:
+    """What pruning a selection does, worked out before anything is touched.
+
+    Per repo: a selected repo goes whole (its directory and lock dir). Else the
+    selected revisions' snapshot directories go with the refs naming them and
+    their recorded trees -- a ref left pointing at nothing hides the whole repo
+    from `hf cache ls` -- and selected files' links go one by one. Then every
+    blob no remaining link reaches goes, and the selected `.incomplete` and
+    unreferenced blobs."""
+
+    def __init__(self, repos: list[PruneRepo]):
+        self.items: list[Node] = []
+        for pr in repos:
+            for n in [pr.node, *pr.node.descendants()]:
+                if n.selected and not any(a.selected for a in n.ancestors()):
+                    self.items.append(n)
+        self.by_repo: dict[PruneRepo, list[Node]] = {}
+        for n in self.items:
+            self.by_repo.setdefault(n.repo, []).append(n)
+        self.freed = 0
+        self.blobs: dict[PruneRepo, set[Path]] = {}
+        self.warnings: list[str] = []
+        for pr, nodes in self.by_repo.items():
+            if any(n.kind == "repo" for n in nodes):
+                self.freed += sum(
+                    f.stat().st_size
+                    for f in pr.repo.dir.rglob("*")
+                    if f.is_file() and not f.is_symlink()
+                )
+                continue
+            links = set().union(*(n.links for n in nodes))
+            extra = set().union(*(n.extra for n in nodes))
+            freed = pr.freed_by(links) | extra
+            self.blobs[pr] = freed
+            self.freed += sum(s.st_size for b in freed if (s := pr.st(b)))
+            for n in nodes:
+                if n.kind == "rev" and n.size > n.frees:
+                    self.warnings.append(
+                        f"{pr.repo.qualified}@{n.label}: {human(n.size - n.frees)} "
+                        "of its blobs stay, another revision links them"
+                    )
+            partial = {
+                n.parent for n in nodes if n.kind == "file" and n.parent not in nodes
+            }
+            for rn in partial:
+                where = pr.repo.qualified + (f"@{rn.label}" if rn.kind == "rev" else "")
+                self.warnings.append(
+                    f"{where}: left partial (files removed from a revision a "
+                    "re-download would refetch)"
+                )
+        for n in self.items:
+            gate = sorted(x for k, x in n.why if k == "gate")
+            jobs = sorted(x for k, x in n.why if k == "job")
+            name = self.name(n)
+            if gate:
+                self.warnings.append(
+                    f"{name}: the bump gate uses it ({', '.join(gate[:3])}"
+                    + (f" and {len(gate) - 3} more" if len(gate) > 3 else "") + ")"
+                )
+            if jobs:
+                self.warnings.append(
+                    f"{name}: active job(s) {', '.join(jobs)} scored it (their logit "
+                    "cache names it; `quant.py clean --logits` parks a job)"
+                )
+        pids = {}
+        for n in self.items:
+            pids.update(n.inuse)
+        for pid, cmd in sorted(pids.items()):
+            self.warnings.append(
+                f"in use by pid {pid}: {cmd} -- its files go now, their "
+                "space only when it exits"
+            )
+
+    @staticmethod
+    def name(n: Node) -> str:
+        q = n.repo.repo.qualified
+        if n.kind == "repo":
+            return q
+        if n.kind == "rev":
+            return f"{q}@{n.label}"
+        if n.parent.kind == "rev":
+            return f"{q}@{n.parent.label}: {n.label}"
+        return f"{q}: {n.label}"
+
+    def describe(self, n: Node) -> str:
+        what = {
+            "repo": "whole repo",
+            "rev": "revision",
+            "file": "file",
+            "incomplete": "incomplete downloads",
+            "orphans": "unreferenced blobs",
+        }[n.kind]
+        name = self.name(n)
+        return f"{what:<20} {name}  ({human(n.frees)} alone)"
+
+    def execute(self, log=print):
+        root = cache_root()
+        for pr, nodes in self.by_repo.items():
+            d = pr.repo.dir
+            if any(n.kind == "repo" for n in nodes):
+                shutil.rmtree(d)
+                shutil.rmtree(root / ".locks" / d.name, ignore_errors=True)
+                log(f"removed {pr.repo.qualified}")
+                continue
+            gone = set()
+            for n in nodes:
+                if n.kind == "rev":
+                    shutil.rmtree(n.rev.path)
+                    for ref in n.rev.refs:
+                        (d / "refs" / ref).unlink(missing_ok=True)
+                    (d / "trees" / f"{n.rev.commit}.json").unlink(missing_ok=True)
+                    gone |= n.links
+                    log(f"removed {pr.repo.qualified}@{n.label}")
+            for n in nodes:
+                if n.kind == "file":
+                    for link in n.links - gone:
+                        link.unlink(missing_ok=True)
+                        p = link.parent
+                        while (
+                            p.parent.name != "snapshots"
+                            and p != d
+                            and not any(p.iterdir())
+                        ):
+                            p.rmdir()
+                            p = p.parent
+                    log(f"removed {pr.repo.qualified}: {n.label}")
+            for b in self.blobs[pr]:
+                b.unlink(missing_ok=True)
+            # its last revision gone and nothing left in blobs: the repo itself,
+            # not an empty shell
+            snaps = d / "snapshots"
+            if not (snaps.is_dir() and any(snaps.iterdir())) and not any(
+                f.is_file() for f in (d / "blobs").glob("*")
+            ):
+                shutil.rmtree(d)
+                shutil.rmtree(root / ".locks" / d.name, ignore_errors=True)
+                log(f"removed {pr.repo.qualified} (nothing left in it)")
+
+
+def age(t):
+    if t is None:
+        return "-"
+    s = time.time() - t
+    for unit, n in (
+        ("y", 365 * 86400),
+        ("mo", 30 * 86400),
+        ("w", 7 * 86400),
+        ("d", 86400),
+        ("h", 3600),
+    ):
+        if s >= n:
+            return f"{int(s // n)}{unit}"
+    return "<1h"
+
+
+SORTS = [
+    ("size", lambda n: -n.size),
+    ("least recently used", lambda n: n.used if n.used is not None else float("inf")),
+    ("oldest download", lambda n: n.added if n.added is not None else float("inf")),
+]
+
+HELP = (
+    "up/down j/k move   right/l expand   left/h collapse   space select   "
+    "s sort   c clear   p prune   r rescan   q quit"
+)
+
+
+class PruneUI:
+    def __init__(self, scr, patterns, load=load_prune, workdirs=()):
+        self.scr, self.patterns = scr, patterns
+        self.load = lambda pats: load(pats, workdirs)
+        self.cur = self.top = 0
+        self.sort = 0
+        self.msg = ""
+        self.rescan()
+
+    def rescan(self, keep_open=()):
+        self.repos = self.load(self.patterns)
+        for pr in self.repos:
+            for n in [pr.node, *pr.node.descendants()]:
+                n.open = n.key in keep_open
+
+    def roots(self):
+        key = SORTS[self.sort][1]
+        return sorted((pr.node for pr in self.repos), key=key)
+
+    def visible(self):
+        key = SORTS[self.sort][1]
+        out = []
+
+        def walk(n, depth):
+            out.append((n, depth))
+            if n.open:
+                for c in sorted(n.children, key=key):
+                    walk(c, depth + 1)
+
+        for r in self.roots():
+            walk(r, 0)
+        return out
+
+    def mark(self, n):
+        if n.selected:
+            return "[x]"
+        if any(a.selected for a in n.ancestors()):
+            return "[+]"
+        if any(d.selected for d in n.descendants()):
+            return "[-]"
+        return "[ ]"
+
+    def draw(self):
+        import curses
+
+        scr = self.scr
+        scr.erase()
+        h, w = scr.getmaxyx()
+        root = cache_root()
+        du = shutil.disk_usage(root)
+        total = sum(pr.node.size for pr in self.repos)
+        head = (
+            f" hfcache prune   {human(total)} in {len(self.repos)} repos   "
+            f"disk {human(du.free)} free of {human(du.total)}   "
+            f"sort: {SORTS[self.sort][0]}   {root}"
+        )
+        scr.addnstr(0, 0, head.ljust(w), w - 1, curses.A_REVERSE)
+        cols = f"    USE {'SIZE':>7} {'FREES':>7} {'ADDED':>5} {'USED':>5}   NAME"
+        scr.addnstr(1, 0, cols, w - 1, curses.A_BOLD)
+        rows = self.visible()
+        body = h - 4
+        self.cur = max(0, min(self.cur, len(rows) - 1))
+        if self.cur < self.top:
+            self.top = self.cur
+        elif self.cur >= self.top + body:
+            self.top = self.cur - body + 1
+        for i, (n, depth) in enumerate(rows[self.top : self.top + body]):
+            arrow = " " if not n.children else "v" if n.open else ">"
+            extra = ""
+            if n.kind == "repo" and len(n.children) and n.rev is None:
+                extra = f"  ({sum(c.kind == 'rev' for c in n.children)} revisions)"
+            # only what bears on pruning: "unknown" (no recorded tree: most GGUF
+            # and dataset fetches) and "docs" say nothing about the weights
+            if n.status in ("partial", "corrupt"):
+                extra += f"  [{n.status}]"
+            flag = (
+                ("*" if n.inuse else " ")
+                + ("G" if any(k == "gate" for k, _ in n.why) else " ")
+                + ("W" if any(k == "job" for k, _ in n.why) else " ")
+            )
+            line = (
+                f"{self.mark(n)}{flag} {human(n.size):>7} {human(n.frees):>7} "
+                f"{age(n.added):>5} {age(n.used):>5}   "
+                f"{'  ' * depth}{arrow} {n.label}{extra}"
+            )
+            attr = 0
+            if n.kind == "repo":
+                attr |= curses.A_BOLD
+            if any(a.selected for a in n.ancestors()):
+                attr |= curses.A_DIM
+            if self.top + i == self.cur:
+                attr |= curses.A_REVERSE
+            scr.addnstr(2 + i, 0, line.ljust(w), w - 1, attr)
+        plan = Plan(self.repos)
+        sel = (
+            f" {len(plan.items)} selected, frees {human(plan.freed)}"
+            if plan.items
+            else " nothing selected"
+        )
+        flagged = "   USE: * open by a process  G bump gate  W active job"
+        scr.addnstr(
+            h - 2,
+            0,
+            (sel + flagged + ("   " + self.msg if self.msg else "")).ljust(w),
+            w - 1,
+            curses.A_REVERSE,
+        )
+        scr.addnstr(h - 1, 0, " " + HELP, w - 1)
+        scr.refresh()
+        return rows
+
+    def confirm(self, plan):
+        """The plan, scrollable; True only on y"""
+        import curses
+
+        lines = [f"Prune {len(plan.items)} item(s), freeing {human(plan.freed)}:", ""]
+        lines += ["  " + plan.describe(n) for n in plan.items]
+        if plan.warnings:
+            lines += ["", "Note:"] + ["  ! " + w for w in plan.warnings]
+        lines += ["", "y: delete these now     any other key: back"]
+        top = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            for i, line in enumerate(lines[top : top + h - 1]):
+                attr = curses.A_BOLD if i + top == 0 else 0
+                self.scr.addnstr(i, 0, line, w - 1, attr)
+            if len(lines) > h - 1:
+                self.scr.addnstr(h - 1, 0, " j/k scroll ", w - 1, curses.A_REVERSE)
+            self.scr.refresh()
+            k = self.scr.getch()
+            if k in (ord("j"), curses.KEY_DOWN) and top + h - 1 < len(lines):
+                top += 1
+            elif k in (ord("k"), curses.KEY_UP) and top > 0:
+                top -= 1
+            else:
+                return k == ord("y")
+
+    def toggle(self, n):
+        if any(a.selected for a in n.ancestors()):
+            self.msg = "already going with its parent"
+            return
+        n.selected = not n.selected
+        if n.selected:
+            for d in n.descendants():
+                d.selected = False
+
+    def loop(self):
+        import curses
+
+        while True:
+            rows = self.draw()
+            k = self.scr.getch()
+            self.msg = ""
+            n = rows[self.cur][0] if rows else None
+            h = self.scr.getmaxyx()[0]
+            if k in (ord("q"), 27):
+                return
+            elif k in (ord("j"), curses.KEY_DOWN):
+                self.cur += 1
+            elif k in (ord("k"), curses.KEY_UP):
+                self.cur -= 1
+            elif k == curses.KEY_NPAGE:
+                self.cur += h - 4
+            elif k == curses.KEY_PPAGE:
+                self.cur -= h - 4
+            elif k in (ord("g"), curses.KEY_HOME):
+                self.cur = 0
+            elif k in (ord("G"), curses.KEY_END):
+                self.cur = len(rows) - 1
+            elif n and k in (ord("l"), curses.KEY_RIGHT, 10, curses.KEY_ENTER):
+                n.open = bool(n.children)
+            elif n and k in (ord("h"), curses.KEY_LEFT):
+                if n.open:
+                    n.open = False
+                elif n.parent:
+                    self.cur = next(i for i, (m, _) in enumerate(rows) if m is n.parent)
+            elif n and k == ord(" "):
+                self.toggle(n)
+                self.cur += 1
+            elif k == ord("s"):
+                self.sort = (self.sort + 1) % len(SORTS)
+            elif k == ord("c"):
+                for pr in self.repos:
+                    for m in [pr.node, *pr.node.descendants()]:
+                        m.selected = False
+            elif k == ord("r"):
+                self.rescan({m.key for m, _ in rows if m.open})
+                self.msg = "rescanned"
+            elif k in (ord("p"), ord("d")):
+                plan = Plan(self.repos)
+                if not plan.items:
+                    self.msg = "nothing selected"
+                    continue
+                if self.confirm(plan):
+                    before = shutil.disk_usage(cache_root()).free
+                    done = []
+                    try:
+                        plan.execute(log=done.append)
+                    except OSError as e:
+                        self.msg = f"stopped: {e}"
+                    self.rescan({m.key for m, _ in rows if m.open})
+                    gained = shutil.disk_usage(cache_root()).free - before
+                    self.msg = self.msg or (
+                        f"pruned {len(plan.items)} item(s): {human(plan.freed)} "
+                        f"planned, disk gained {human(gained)}"
+                    )
+
+
+def cmd_prune(args):
+    import contextlib
+    import curses
+
+    def run(scr):
+        with contextlib.suppress(curses.error):
+            curses.curs_set(0)
+        scr.keypad(True)
+        PruneUI(scr, args.pattern, workdirs=args.work).loop()
+
+    curses.wrapper(run)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -349,6 +1030,19 @@ def main():
     p.add_argument("--fix-refs", action="store_true", help="delete dangling refs")
     p.add_argument("--rm-incomplete", action="store_true", help="delete .incomplete blobs")
     p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser(
+        "prune", help="interactive: select repos, revisions or files and delete them"
+    )
+    p.add_argument("pattern", nargs="*")
+    p.add_argument(
+        "--work",
+        action="append",
+        default=[str(PROJECT / "quantization" / "work")],
+        help="a workdir whose active jobs' logit caches mark what they use "
+        "(repeatable; quantization/work is always read)",
+    )
+    p.set_defaults(func=cmd_prune)
 
     args = parser.parse_args()
     if args.cmd is None:
