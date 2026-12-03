@@ -92,6 +92,17 @@ ENV VIRTUAL_ENV=$HOME/.venv
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 WORKDIR $HOME
 
+# Every compiler's cache on the cache volume. Three default outside it, and without them
+# every container compiles again: Triton's (~/.triton), torch inductor's (/tmp/torchinductor_*),
+# and the CUDA driver's, which turns kernels shipped only as PTX into this card's code at load
+# (~/.nv/ComputeCache) -- the slowest of them: a 1B model's FlashInfer autotune and CUDA graph
+# capture took a minute every start, against a second warm on the host, whose driver cache
+# had reached its 1 GiB default; four here.
+ENV TRITON_CACHE_DIR=/root/.cache/triton \
+    TORCHINDUCTOR_CACHE_DIR=/root/.cache/torchinductor \
+    CUDA_CACHE_PATH=/root/.cache/nv/ComputeCache \
+    CUDA_CACHE_MAXSIZE=4294967296
+
 # copy the venv from the build step
 COPY --from=build /root/.venv /root/.venv
 # the entrypoint: clears stale build locks on the cache volume, then `vllm serve` (entrypoint.sh)
