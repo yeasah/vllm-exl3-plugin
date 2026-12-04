@@ -49,6 +49,10 @@ def apply() -> None:
         lora_model_manager = None
     if lora_model_manager is not None:
         _lora_on_exl3(lora_layer_utils, VocabParallelEmbeddingWithLoRA, lora_model_manager)
+        from vllm.lora.layers.fused_moe import FusedMoE3DWithLoRA, FusedMoEWithLoRA
+
+        _lora_moe_on_exl3((FusedMoEWithLoRA, FusedMoE3DWithLoRA),
+                          (lora_model_manager.LoRAModelManager, lora_model_manager.LRUCacheLoRAModelManager))
     try:   # HY4 Flash (upstream main after 0.34)
         from vllm.models.hy_v4_flash.nvidia.model import HYV4FlashModel
     except Exception:
@@ -91,8 +95,8 @@ def _lora_on_exl3(lora_layer_utils, VocabParallelEmbeddingWithLoRA, lora_model_m
     plugin's own "is this layer dense?" checks never see one. The head's dtype is the adapter dtype: the logits
     wrapper stores it and reads it nowhere. Measured on Ornith-1.5-9B with a rank-64 adapter over all 200 dense
     projections: the adapter's per-token logprob shift tracks bf16's (TP=2) at r=0.95 (6.00bpw) / 0.91 (4.00bpw) /
-    0.83 (3.00bpw-H5), eager and CUDA graphs alike (`tests/test_lora.py`). EXL3 routed experts are refused clearly:
-    vLLM's MoE LoRA needs a modular kernel and `exl3_mgemm` is not one.
+    0.83 (3.00bpw-H5), eager and CUDA graphs alike (`tests/test_lora.py`). EXL3 routed experts are not wrapped at
+    all (`_lora_moe_on_exl3`); the refusal here only backs that up.
     """
     original_device = lora_layer_utils._get_lora_device
     if getattr(original_device, "_exl3_patched", False):
@@ -104,7 +108,8 @@ def _lora_on_exl3(lora_layer_utils, VocabParallelEmbeddingWithLoRA, lora_model_m
         if experts is not None and _is_exl3_layer(experts):
             raise NotImplementedError(
                 "LoRA on EXL3 routed experts is not supported: vLLM's MoE LoRA needs a modular expert kernel, and "
-                "exl3_mgemm is not one. LoRA works on dense EXL3 models.")
+                "exl3_mgemm is not one. Adapters on the rest of an EXL3 MoE model are; the experts should never "
+                "have been wrapped (stock_compat._lora_moe_on_exl3).")
         if experts is None and _is_exl3_layer(base_layer):
             return _exl3_layer_device(base_layer)
         return original_device(base_layer)
@@ -148,6 +153,70 @@ def _lora_on_exl3(lora_layer_utils, VocabParallelEmbeddingWithLoRA, lora_model_m
 
     # model_manager imports it by name from vllm.lora.utils
     lora_model_manager.from_layer_logits_processor = from_layer_logits_processor
+
+
+def _lora_moe_on_exl3(moe_lora_classes, managers) -> None:
+    """LoRA on an EXL3 MoE model: everything but the routed experts takes adapters, and an adapter carrying routed-
+    expert weights is refused when it is added.
+
+    vLLM wraps every MoE layer whatever the adapter targets, so `--enable-lora` on any EXL3 MoE model failed, though
+    most published MoE adapters never touch the routed experts: Qwen3.6-35B-A3B's most downloaded three target
+    attention, `linear_attn` and the shared expert, and transformers 5 stores Qwen3.5-family routed experts as fused 3D
+    parameters plain `target_modules` cannot reach. The rest of such a model is dense layers the plugin's LoRA
+    patch already covers. Routed-expert LoRA itself needs injection between `exl3_mgemm`'s gate/up and its activation
+    (docs/lora.md, "MoE"); until then the MoE LoRA classes decline EXL3 experts, which also spares their stacked
+    buffers (~5 GB per adapter slot on Ornith-1.5-35B-A3B at rank 64).
+
+    Declining is not enough by itself. vLLM then logs that the module "will be ignored", and its load-time check
+    matches an adapter's expert tensors against the *names* of supported modules, not against what was wrapped: such
+    an adapter would load and serve without its expert deltas, silently. So `add_adapter` refuses any adapter with
+    tensors under an EXL3 MoE layer, found by walking the live model's module names (aliases included). Warmup's
+    dummy adapter is built only for wrapped modules, so it never trips this.
+    """
+    for cls in moe_lora_classes:
+        original = cls.__dict__["can_replace_layer"].__func__
+        if getattr(original, "_exl3_patched", False):
+            continue
+
+        def can_replace_layer(klass, *args, _original=original, **kwargs):
+            source = kwargs.get("source_layer", args[0] if args else None)
+            if _is_exl3_layer(getattr(source, "routed_experts", None)):
+                return False
+            return _original(klass, *args, **kwargs)
+
+        functools.update_wrapper(can_replace_layer, original)
+        can_replace_layer._exl3_patched = True
+        cls.can_replace_layer = classmethod(can_replace_layer)
+
+    def exl3_expert_modules(manager) -> tuple[str, ...]:
+        names = getattr(manager, "_exl3_expert_modules", None)
+        if names is None:
+            names = tuple(name for name, module in manager.model.named_modules(remove_duplicate=False)
+                          if _is_exl3_layer(getattr(module, "routed_experts", None)))
+            manager._exl3_expert_modules = names
+        return names
+
+    for cls in managers:
+        original = cls.__dict__.get("add_adapter")
+        if original is None or getattr(original, "_exl3_patched", False):
+            continue
+
+        @functools.wraps(original)
+        def add_adapter(self, adapter, *args, _original=original, **kwargs):
+            experts = exl3_expert_modules(self)
+            if experts:
+                hits = sorted(key for key in getattr(adapter, "loras", {})
+                              if any(key == name or key.startswith(name + ".") for name in experts))
+                if hits:
+                    raise ValueError(
+                        f"LoRA adapter {adapter.id} has weights for EXL3 routed experts ({len(hits)} modules, e.g. "
+                        f"{hits[0]}), which the EXL3 plugin cannot apply yet; serving it without them would silently "
+                        "change what the adapter does. Adapters on attention, linear attention, shared experts and "
+                        "dense MLPs of an EXL3 MoE model are supported (docs/lora.md).")
+            return _original(self, adapter, *args, **kwargs)
+
+        add_adapter._exl3_patched = True
+        cls.add_adapter = add_adapter
 
 
 def _embedding_quant_config_default(VocabParallelEmbedding) -> None:

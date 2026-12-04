@@ -2,7 +2,9 @@
 
 Unit (CPU): vLLM's LoRA wrappers build on EXL3 layers, which have no `.weight` (`stock_compat._lora_on_exl3`): the
 device comes from the layer's own tensors, the embedding and head carry a stand-in weight only for the call that reads
-it, other quantization methods still get vLLM's own lookup, and EXL3 routed experts are refused clearly.
+it, other quantization methods still get vLLM's own lookup, and EXL3 routed experts are refused clearly. On a MoE model
+(`stock_compat._lora_moe_on_exl3`): vLLM's MoE LoRA classes decline EXL3 experts and an adapter with expert weights is
+refused at `add_adapter`, rather than loaded with those weights silently dropped.
 
 End to end (GPU, opt-in by having the models cached), two checks:
 
@@ -11,6 +13,8 @@ End to end (GPU, opt-in by having the models cached), two checks:
   delta must reach the output, wrappers the adapter does not target must add nothing, and every adapter module must
   reach a wrapper. This is the gate: a dropped, swapped or unapplied projection family fails it (shown with injected
   serving faults, `--modules ... FAULT`; test_per_module_catches_dropped_family keeps one).
+- Per module on a MoE model (LoraMoeEndToEndTest, gemma-4-26B-A4B): the same, with the routed experts and the router
+  left alone. The Ornith-1.5-35B-A3B checks at TP=2 (serving, refusal through `vllm serve`) are in docs/lora.md.
 - Logprob shift (test_eager, test_cuda_graphs, test_tp2): the adapter must move EXL3's logprobs the way it moves
   bf16's (TP=2), teacher-forced on bf16+adapter sequences (tests/data/lora-ornith-swift-bf16.json); the shift,
   lora - base per token, cancels the base's quantization error. Measured 2026-11-27 at 4.00bpw: r~0.91, slope ~0.85,
@@ -121,6 +125,81 @@ class LoraSetupTest(unittest.TestCase):
         first = self.utils._get_lora_device
         _patched()
         self.assertIs(self.utils._get_lora_device, first)
+
+
+class LoraMoeSetupTest(unittest.TestCase):
+    """An EXL3 MoE model takes adapters everywhere but its routed experts (`stock_compat._lora_moe_on_exl3`)."""
+
+    def setUp(self):
+        from vllm.lora import model_manager
+        from vllm.lora.layers.fused_moe import FusedMoE3DWithLoRA, FusedMoEWithLoRA
+
+        from vllm_exl3_plugin import stock_compat
+        from vllm_exl3_plugin.quantization.fused_moe import EXL3MoEMethod
+
+        self.classes = (FusedMoEWithLoRA, FusedMoE3DWithLoRA)
+        # what vLLM passes each: w1 and w3 apart, or fused on disk (`_is_3d_moe_model`)
+        self.packed = {FusedMoEWithLoRA: ["w1", "w3"], FusedMoE3DWithLoRA: ["w13"]}
+        self.Manager = model_manager.LoRAModelManager
+        stock_compat._lora_moe_on_exl3(self.classes, (self.Manager, model_manager.LRUCacheLoRAModelManager))
+        self.moe = _exl3(EXL3MoEMethod)
+
+    def _runner(self, method):
+        """A real `MoERunner` (vLLM's own check is an isinstance), holding experts that compute through `method`."""
+        from vllm.model_executor.layers.fused_moe import MoERunner
+
+        runner = object.__new__(MoERunner)
+        torch.nn.Module.__init__(runner)
+        runner.routed_experts = _layer(method)
+        return runner
+
+    def _manager(self):
+        model = torch.nn.Module()
+        model.layers = torch.nn.ModuleList([torch.nn.Module()])
+        model.layers[0].mlp = torch.nn.Module()
+        model.layers[0].mlp.experts = self._runner(self.moe)
+        model.layers[0].mlp.shared_expert = torch.nn.Module()
+        manager = object.__new__(self.Manager)
+        manager.model, manager._registered_adapters = model, {}
+        manager.lora_config = types.SimpleNamespace(max_cpu_loras=4)
+        manager.added = []
+        manager._add_adapter = manager.added.append
+        return manager
+
+    def test_moe_lora_classes_decline_exl3_experts(self):
+        for cls in self.classes:
+            self.assertFalse(cls.can_replace_layer(source_layer=self._runner(self.moe), lora_config=None,
+                                                   packed_modules_list=self.packed[cls], model_config=None), cls)
+
+    def test_other_layers_get_vllms_answer(self):
+        from vllm.model_executor.layers.linear import UnquantizedLinearMethod
+
+        plain = self._runner(_exl3(UnquantizedLinearMethod))
+        for cls in self.classes:
+            original = cls.__dict__["can_replace_layer"].__func__.__wrapped__
+            kwargs = dict(source_layer=plain, lora_config=None, packed_modules_list=self.packed[cls], model_config=None)
+            self.assertTrue(original(cls, **kwargs), cls)   # a runner vLLM itself would wrap
+            self.assertEqual(cls.can_replace_layer(**kwargs), original(cls, **kwargs), cls)
+
+    def test_adapter_with_expert_weights_refused(self):
+        manager = self._manager()
+        for key in ("layers.0.mlp.experts", "layers.0.mlp.experts.0.gate_proj"):
+            adapter = types.SimpleNamespace(id=7, loras={"layers.0.self_attn.qkv_proj": None, key: None})
+            with self.assertRaisesRegex(ValueError, "EXL3 routed experts"):
+                manager.add_adapter(adapter)
+        self.assertEqual(manager.added, [])
+
+    def test_adapter_without_expert_weights_added(self):
+        manager = self._manager()
+        adapter = types.SimpleNamespace(id=7, loras={"layers.0.self_attn.qkv_proj": None,
+                                                     "layers.0.mlp.shared_expert.gate_up_proj": None})
+        self.assertTrue(manager.add_adapter(adapter))
+        self.assertEqual(manager.added, [adapter])
+
+    def test_lru_manager_guarded(self):
+        from vllm.lora.model_manager import LRUCacheLoRAModelManager
+
+        self.assertTrue(getattr(LRUCacheLoRAModelManager.add_adapter, "_exl3_patched", False))
 
 
 def shift_fit(delta, reference):
@@ -259,9 +338,10 @@ def _module_hooks(model):
                 state["stats"][name] = {"family": leaf, "targeted": False,
                                         "max_abs": (y - base(x)).float().abs().max().item()}
                 return
-            y_base = base.quant_method.apply(base, x)
-            if getattr(base, "bias", None) is not None and not getattr(base, "skip_bias_add", False):
-                y_base = y_base + base.bias
+            # the layer's own forward, not quant_method.apply: a router (`GateLinear`) has its own GEMM dispatch with
+            # fp32 output, which the wrapper keeps; apply's bf16 output read as 0.0137 of "delta" on gemma-4's
+            y_base = base(x)
+            y_base = y_base[0] if isinstance(y_base, tuple) else y_base
             parts = state["packed"].get(leaf, [leaf])
             site = name.split("layers.", 1)[-1].rsplit(".", 1)[0]   # "<n>.<block>"
             pieces = []
@@ -272,14 +352,32 @@ def _module_hooks(model):
                 state["stats"][name] = {"family": leaf, "targeted": False,
                                         "max_abs": (y - y_base).float().abs().max().item()}
                 return
-            if any(p is None for p in pieces):
-                raise AssertionError(f"{name}: adapter covers only part of {parts}")
-            expected = torch.cat(pieces, dim=-1)
             replay = torch.zeros_like(y)
             wrapper.punica_wrapper.add_lora_linear(replay, x, wrapper.lora_a_stacked, wrapper.lora_b_stacked, 1.0,
                                                    wrapper.output_slices)
+            mirrored = {}
+            if any(p is None for p in pieces):
+                # A packed part the adapter has no weights for: nothing, or a sibling's delta where the model loads
+                # one tensor into two slices (gemma-4's K=V global layers ship k_proj only and vLLM stacks it into K
+                # and V, base and adapter alike). Whichever the served slice matches is recorded (`mirrored`), so a
+                # sibling showing up where the model has no such mapping is visible, not absorbed.
+                slices = tuple(getattr(wrapper, "output_slices", ()))
+                if len(slices) != len(parts):
+                    raise AssertionError(f"{name}: adapter covers only part of {parts}, slices {slices}")
+                served = replay.float().split(list(slices), dim=-1)
+                for i, p in enumerate(pieces):
+                    if p is not None:
+                        continue
+                    options = {"zero": torch.zeros(x.shape[0], slices[i], device=x.device)}
+                    options |= {parts[j]: q for j, q in enumerate(pieces) if q is not None and q.shape[-1] == slices[i]}
+                    best = min(options, key=lambda k: (served[i] - options[k]).norm().item())
+                    pieces[i] = options[best]
+                    if best != "zero":
+                        mirrored[parts[i]] = best
+            expected = torch.cat(pieces, dim=-1)
             floor = (y_base.float() + replay.float()).to(y.dtype).float() - y_base.float()
-            state["stats"][name] = {"family": leaf, "targeted": True, "parts": len(parts),
+            state["stats"][name] = {"family": leaf, "targeted": True, "mirrored": mirrored,
+                                    "parts": sum(1 for p in parts if state["adapter"].get(f"{site}.{p}") is not None),
                                     "rel_err": rel(replay.float(), expected),
                                     "applied_err": rel((y - y_base).float(), floor)}
         return f
@@ -328,9 +426,20 @@ def _module_stats(model):
     return dict(_MODULE_CHECK["stats"])
 
 
-def run_module_check(revision: str, out: str, adapter: str | None = None, fault: str | None = None) -> None:
+#: what the module check feeds a model other than MODEL, which reads a fixture sequence instead (~400 tokens)
+_MODULE_TEXT = " ".join([
+    "The committee reviewed the bridge inspection reports and asked for a revised maintenance schedule.",
+    "def merge(a, b):\n    out = []\n    while a and b:\n        out.append((a if a[0] < b[0] else b).pop(0))\n"
+    "    return out + a + b",
+    "Photosynthesis converts light energy into chemical energy stored in glucose, releasing oxygen.",
+    "If a train travels 180 km in 2.5 hours, its average speed is 72 km/h.",
+] * 6)
+
+
+def run_module_check(revision: str, out: str, adapter: str | None = None, fault: str | None = None,
+                     model: str = MODEL) -> None:
     """Per LoRA-wrapped linear, at TP=1: the delta the wrapper adds, against x @ A^T @ B^T * alpha/r from the adapter
-    file, over one fixture sequence's prefill. Untargeted wrappers must add exactly nothing."""
+    file, over one sequence's prefill. Untargeted wrappers must add exactly nothing."""
     os.environ["VLLM_WORKER_MULTIPROC_METHOD"] = "spawn"
     os.environ["VLLM_ENABLE_V1_MULTIPROCESSING"] = "0"
     from safetensors.torch import load_file
@@ -350,14 +459,17 @@ def run_module_check(revision: str, out: str, adapter: str | None = None, fault:
     _MODULE_CHECK["scale"] = config["lora_alpha"] / config["r"]
     _MODULE_CHECK["fault"] = fault
 
-    llm = LLM(model=MODEL, revision=revision, enable_lora=True, max_lora_rank=64, max_loras=1, max_model_len=4096,
+    llm = LLM(model=model, revision=revision, enable_lora=True, max_lora_rank=64, max_loras=1, max_model_len=1024,
               enforce_eager=True, gpu_memory_utilization=0.85, limit_mm_per_prompt={"image": 0, "video": 0},
               enable_prefix_caching=False)
     llm.apply_model(_module_hooks)
-    sequence = json.load(open(FIXTURE))["sequences"][0]
+    if model == MODEL:
+        sequence = json.load(open(FIXTURE))["sequences"][0]
+    else:
+        sequence = llm.get_tokenizer().encode(_MODULE_TEXT)
     _MODULE_CHECK["on"] = True
     llm.generate([TokensPrompt(prompt_token_ids=sequence)], SamplingParams(temperature=0, max_tokens=1),
-                 lora_request=LoRARequest("swift", 1, path))
+                 lora_request=LoRARequest("adapter", 1, path))
     _MODULE_CHECK["on"] = False
     json.dump(llm.apply_model(_module_stats)[0], open(out, "w"))
 
@@ -379,11 +491,12 @@ def _spawn_arm(revision, eager, tp, adapter=None):
     return [[None] + [lo - b for b, lo in zip(bs[1:], ls[1:])] for bs, ls in zip(result["base"], result["lora"])]
 
 
-def _spawn_modules(revision, fault=None):
+def _spawn_modules(revision, fault=None, adapter=None, model=None):
     """`run_module_check` in its own process; the per-wrapper stats."""
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "modules.json")
-        cmd = [sys.executable, os.path.abspath(__file__), "--modules", revision, out, "-"] + ([fault] if fault else [])
+        cmd = [sys.executable, os.path.abspath(__file__), "--modules", revision, out, adapter or "-", fault or "-",
+               model or "-"]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1200)
         if proc.returncode:
             fd, log = tempfile.mkstemp(prefix="test_lora-modules-", suffix=".log")
@@ -447,12 +560,35 @@ class LoraEndToEndTest(unittest.TestCase):
         self.assertTrue(all("in_proj_qkvz" in b for b in bad))
 
 
+MOE_MODEL, MOE_REVISION = "turboderp/gemma-4-26B-A4B-it-exl3", "2.54bpw"
+MOE_ADAPTER = "Carchofa/Gemma-4-26B-A4B-Humanlike-Chat"
+
+
+@unittest.skipUnless(_have_gpu() and _cached(MOE_MODEL, MOE_REVISION) and _cached(MOE_ADAPTER),
+                     f"needs CUDA, exllamav3, vLLM and {MOE_MODEL}@{MOE_REVISION} + {MOE_ADAPTER} in the HF cache")
+class LoraMoeEndToEndTest(unittest.TestCase):
+    """An adapter on an EXL3 MoE model (gemma-4-26B-A4B: attention and the dense MLP beside the experts, r=64,
+    alpha=128) reaches every wrapper it targets, exactly, with the routed experts and the router untouched."""
+
+    def test_per_module(self):
+        adapter = _cached(MOE_ADAPTER)
+        stats = _spawn_modules(MOE_REVISION, adapter=adapter, model=MOE_MODEL)
+        with open(os.path.join(adapter, "adapter_model.safetensors"), "rb") as f:
+            header = json.loads(f.read(int.from_bytes(f.read(8), "little")))
+        modules = len({k.rsplit(".lora_", 1)[0] for k in header if ".lora_" in k})
+        bad = module_failures(stats, modules)
+        self.assertEqual(bad, [], "\n".join(bad[:20]))
+        self.assertFalse(any("experts" in n for n in stats), "routed experts were wrapped")
+        # gemma-4's K=V global layers: the adapter's k_proj serves V too, and nowhere else
+        mirrored = {n.split("layers.")[1].split(".")[0] for n, v in stats.items() if v.get("mirrored")}
+        self.assertEqual(mirrored, {"5", "11", "17", "23", "29"})
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--modules":
-        # --modules REVISION OUT [ADAPTER|-] [FAULT]
-        rest = sys.argv[4:]
-        run_module_check(sys.argv[2], sys.argv[3], None if not rest or rest[0] == "-" else rest[0],
-                         rest[1] if len(rest) > 1 else None)
+        # --modules REVISION OUT [ADAPTER|-] [FAULT|-] [MODEL]
+        rest = [None if a == "-" else a for a in sys.argv[4:]] + [None] * 3
+        run_module_check(sys.argv[2], sys.argv[3], rest[0], rest[1], rest[2] or MODEL)
     elif len(sys.argv) > 1 and sys.argv[1] == "--arm":
         revision, mode, tp, out = sys.argv[2:6]
         run_arm(revision, mode == "eager", int(tp), out, *(sys.argv[6:7]))
