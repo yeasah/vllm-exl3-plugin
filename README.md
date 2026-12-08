@@ -68,12 +68,12 @@ Optional:
 - More than one GPU: see the PyTorch fix under [Requirements](#requirements).
 
 The plugin is tested against a patched vLLM, vendored as the `deps/vllm` submodule (our fork's
-`appliance/v0.34.0` branch: the v0.34.0 release plus pure-Python commits). It also runs on a stock
-vLLM 0.34.0: the fixes it cannot work without are applied by the plugin itself, and the fork adds
+`appliance/v0.35.0` branch: the v0.35.0 release plus pure-Python commits). It also runs on a stock
+vLLM 0.35.0: the fixes it cannot work without are applied by the plugin itself, and the fork adds
 optimizations, mostly VRAM ([docs/vllm-patches.md](docs/vllm-patches.md)). The fork is the
 recommended install, being the version the plugin's tests and baselines come from. `install.sh` does
-the following, which can also be run by hand, starting from an environment with vLLM 0.34.0's
-dependencies (`pip install vllm==0.34.0`, which the fork then replaces):
+the following, which can also be run by hand, starting from an environment with vLLM 0.35.0's
+dependencies (`pip install vllm==0.35.0`, which the fork then replaces):
 
     # 1. exllamav3: builds the CUDA extension. If CUDA_HOME's toolkit does not
     #    match torch's, see docs/tensor-parallel.md "Finishing this"
@@ -83,9 +83,9 @@ dependencies (`pip install vllm==0.34.0`, which the fork then replaces):
     #    Python, so building from source is half an hour for nothing)
     pip install 'cmake>=3.26.1' ninja 'packaging>=24.2' 'setuptools>=77.0.3,<81.0.0' \
         'setuptools-scm>=8.0' 'setuptools-rust>=1.9.0' wheel jinja2
-    git -C deps/vllm fetch --no-tags https://github.com/vllm-project/vllm.git tag v0.34.0
+    git -C deps/vllm fetch --no-tags https://github.com/vllm-project/vllm.git tag v0.35.0
     VLLM_USE_PRECOMPILED=1 \
-    VLLM_PRECOMPILED_WHEEL_LOCATION=https://files.pythonhosted.org/packages/0b/2c/55f3b76ceadbfc6d515f16b1c17e2e69136c8e54d47be2a94b9f7326f9bb/vllm-0.34.0-cp38-abi3-manylinux_2_28_x86_64.whl \
+    VLLM_PRECOMPILED_WHEEL_LOCATION=https://files.pythonhosted.org/packages/09/35/f754c01813b2828ac02a9d424b1dda5b237ad4eca98081acb331371ead66/vllm-0.35.0-cp38-abi3-manylinux_2_28_x86_64.whl \
     pip install --no-deps --no-build-isolation -e deps/vllm
 
     # 3. the plugin

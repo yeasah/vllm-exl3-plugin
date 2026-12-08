@@ -53,13 +53,16 @@ def apply() -> None:
 
         _lora_moe_on_exl3((FusedMoEWithLoRA, FusedMoE3DWithLoRA),
                           (lora_model_manager.LoRAModelManager, lora_model_manager.LRUCacheLoRAModelManager))
-    try:   # HY4 Flash (upstream main after 0.34)
+    try:   # HY4 Flash (vLLM 0.35; its Engram module is in common/ there, in nvidia/ on the pre-release branch)
         from vllm.models.hy_v4_flash.nvidia.model import HYV4FlashModel
+        try:
+            from vllm.models.hy_v4_flash.common import engram as hy4_engram_module
+        except ImportError:
+            from vllm.models.hy_v4_flash.nvidia import engram as hy4_engram_module
     except Exception:
         HYV4FlashModel = None
     if HYV4FlashModel is not None:
         _hy4_flash_engram_names(HYV4FlashModel)
-        from vllm.models.hy_v4_flash.nvidia import engram as hy4_engram_module
 
         from . import hy4_engram
 
@@ -342,6 +345,11 @@ def _transformers_logit_multiplier(CausalMixin) -> None:
     the vision adapter, which the native implementation builds as a plain nn.Linear, so this backend is the only way
     to serve them; only models under an EXL3 config are touched.
     """
+    # vLLM 0.35 runs the model's own output head (#61276): a head that is not a pure scale or a pure cap, as Muse's
+    # multiplier-then-cap is not, is applied by HF after a plain projection through `logits_processor`. Folding the
+    # multiplier into that processor there applies it, and the cap, twice: KL 1.5 on the bench's Muse entry.
+    if hasattr(CausalMixin, "_create_output_head"):
+        return
     original = CausalMixin.__init__
     if getattr(original, "_exl3_patched", False):
         return
