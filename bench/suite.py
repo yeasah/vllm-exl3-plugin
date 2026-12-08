@@ -26,6 +26,9 @@ from dataclasses import dataclass, field
 #: the first and an order-dependent reduction in the MoE path; not yet traced (TODO
 #: `bench-cache-control`). Until it is, these entries allow that many flips rather than
 #: failing on chance.
+#: Trisert/LFM3-1.7B-exl3 2.0bpw, pinned: a fixture needs its dense embedding, and a republished branch can drop it
+LFM3_DENSE_EMBED = "09971dabc12b5f9dd1a76e2aade71a2f1d063198"
+
 RUN_TO_RUN_FLIPS = {"argmax_disagreements": 3}
 
 #: MiniCPM5-1B under the blockq fixture, prompt 0: generated token 21 of 24 sits on a near-tie between
@@ -195,17 +198,9 @@ ENTRIES: list[Entry] = [
         "equals the blockq fixture exactly, and nothing would gate an untied "
         "model's dense embedding, which is both the opt-out and the fallback "
         "for a hidden size blockq cannot divide. The default path is the tq4 "
-        "and transformers-backend entries, which also exercise the encoder",
-    ),
-    Entry(
-        label="minicpm5-1B 3.0bpw via transformers backend",
-        model="turboderp/MiniCPM5-1B-exl3",
-        revision="3.00bpw",
-        model_impl="transformers",
-        exercises="the Transformers backend on a text-only model, which needs "
-        "no patches. `model_impl` is pinned rather than left to dispatch, so "
-        "this keeps testing the backend no matter what vLLM later implements "
-        "natively -- the coverage is of our integration, not of vLLM's routing",
+        "and blockq entries, which also exercise the encoder. Through the "
+        "Transformers backend since vLLM 0.35, which serves Llama-lineage "
+        "models (#66547)",
     ),
     Entry(
         label="minicpm5-1B 3.0bpw blockq eager",
@@ -284,6 +279,50 @@ ENTRIES: list[Entry] = [
         "MiniCPM5-1B has no sliding window, which is the one thing TurboQuant "
         "cannot serve (see FUTURE.md `turboquant-sliding-window`, where gemma-4 and "
         "Laguna are both blocked on exactly that)",
+    ),
+    # Native counterparts of the MiniCPM5 embedding entries. vLLM 0.35 serves every Llama-lineage architecture through
+    # the Transformers backend (#66547), MiniCPM5 included, so the entries above test our embeddings through the backend;
+    # these keep them covered through a vLLM model file. Qwen3.5-2B 4.00bpw is the pipeline's published trellis format
+    # with a vocabulary that splits into whole Hadamard blocks per rank (248320 = 970 x 256); LFM3-1.7B 2.0bpw has the
+    # dense embedding a blockq fixture is derived from, and a vocabulary its untied 6-bit head can split at TP=2
+    # (128000 = 500 x 256), which Qwen3-0.6B's (151936) cannot.
+    Entry(
+        label="qwen3.5-2B 4.0bpw trellis eager",
+        model="yeasah/Qwen3.5-2B-exl3",
+        revision="4.00bpw",
+        language_model_only=True,
+        exercises="the published trellis embedding through a native vLLM model file (Qwen3.5, GDN hybrid): "
+        "EXL3TrellisEmbeddingMethod under VocabParallelEmbedding rather than the Transformers backend's embedding, "
+        "beside a separately quantized 6-bit head. The checkpoint is the pipeline's own output, so no fixture",
+    ),
+    Entry(
+        label="qwen3.5-2B 4.0bpw trellis graphs",
+        tolerance=RUN_TO_RUN_FLIPS,
+        model="yeasah/Qwen3.5-2B-exl3",
+        revision="4.00bpw",
+        language_model_only=True,
+        enforce_eager=False,
+        exercises="the native trellis table under torch.compile and CUDA graph replay, where a gather with baked-in "
+        "indices would return the previous batch's rows while failing nothing else",
+    ),
+    Entry(
+        label="lfm3-1.7B 2.0bpw blockq eager",
+        model="Trisert/LFM3-1.7B-exl3",
+        revision=LFM3_DENSE_EMBED,
+        fixture="blockq",
+        exercises="the block-quantized embedding through a native vLLM model file: EXL3BlockQEmbeddingMethod "
+        "gathering rows out of the packed table. The weight-bytes gate catches a blockq path that fell back to "
+        "dense bf16, which would serve every logit correctly",
+    ),
+    Entry(
+        label="lfm3-1.7B 2.0bpw blockq graphs",
+        tolerance=RUN_TO_RUN_FLIPS,
+        model="Trisert/LFM3-1.7B-exl3",
+        revision=LFM3_DENSE_EMBED,
+        fixture="blockq",
+        enforce_eager=False,
+        exercises="the native packed embedding under torch.compile and CUDA graph replay: the decode is plain torch "
+        "so inductor fuses it, a different computation reaching the same answer",
     ),
     # ---- full tier: the surfaces the fast tier cannot reach on a 16 GiB card
     # in a couple of minutes. Same gate, run before a bump rather than casually.
@@ -600,16 +639,51 @@ ENTRIES: list[Entry] = [
         "none of the trellis path's 128-row Hadamard rule",
     ),
     Entry(
-        label="minicpm5-1B 3.0bpw via transformers backend tp2",
-        model="turboderp/MiniCPM5-1B-exl3",
-        revision="3.00bpw",
-        model_impl="transformers",
+        label="qwen3.5-2B 4.0bpw trellis tp2",
+        model="yeasah/Qwen3.5-2B-exl3",
+        revision="4.00bpw",
+        language_model_only=True,
         tier="tp",
         tensor_parallel_size=2,
-        tp_reference="minicpm5-1B-3.0bpw-via-transformers-backend",
-        exercises="the Transformers backend under TP, which no run has ever "
-        "taken: its tensor-parallel plan comes from the model's HF config "
-        "rather than from a vLLM model file",
+        tp_reference="qwen3.5-2B-4.0bpw-trellis-eager",
+        exercises="the native trellis table sliced by rows across ranks in whole Hadamard blocks, sign vectors and "
+        "codebook replicated, beside column/row-sharded EXL3 linears and the NCCL all-reduce in a vLLM model file",
+    ),
+    Entry(
+        label="qwen3.5-2B 4.0bpw trellis graphs tp2",
+        tolerance=RUN_TO_RUN_FLIPS,
+        model="yeasah/Qwen3.5-2B-exl3",
+        revision="4.00bpw",
+        language_model_only=True,
+        tier="tp",
+        tensor_parallel_size=2,
+        enforce_eager=False,
+        tp_reference="qwen3.5-2B-4.0bpw-trellis-graphs",
+        exercises="the sliced native table under torch.compile and CUDA graph capture, collectives captured into "
+        "the graph",
+    ),
+    Entry(
+        label="lfm3-1.7B 2.0bpw blockq tp2",
+        model="Trisert/LFM3-1.7B-exl3",
+        revision=LFM3_DENSE_EMBED,
+        fixture="blockq",
+        tier="tp",
+        tensor_parallel_size=2,
+        tp_reference="lfm3-1.7B-2.0bpw-blockq-eager",
+        exercises="the native block-quantized embedding at TP>1: its tensors slice on dim 0 with no Hadamard rule, "
+        "the table needs no 128-row alignment of its own",
+    ),
+    Entry(
+        label="lfm3-1.7B 2.0bpw blockq graphs tp2",
+        tolerance=RUN_TO_RUN_FLIPS,
+        model="Trisert/LFM3-1.7B-exl3",
+        revision=LFM3_DENSE_EMBED,
+        fixture="blockq",
+        tier="tp",
+        tensor_parallel_size=2,
+        enforce_eager=False,
+        tp_reference="lfm3-1.7B-2.0bpw-blockq-graphs",
+        exercises="the sharded native blockq embedding under torch.compile and CUDA graph capture",
     ),
     Entry(
         label="qwen3.5-35B-A3B 2.0bpw MoE tp2",

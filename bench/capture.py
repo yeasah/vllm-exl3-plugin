@@ -14,6 +14,15 @@ import json
 import os
 
 
+def _attn_backends(worker) -> list[str]:
+    """On a worker: the backend of every attention layer (not the mamba-style ones, which vLLM never logged)."""
+    from vllm.model_executor.layers.attention.attention import Attention
+    from vllm.model_executor.layers.attention.mla_attention import MLAAttention
+
+    layers = worker.vllm_config.compilation_config.static_forward_context.values()
+    return sorted({l.get_attn_backend().get_name() for l in layers if isinstance(l, (Attention, MLAAttention))})
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("entry")
@@ -58,6 +67,8 @@ def main() -> None:
     for key, value in entry.child_env().items():
         os.environ[key] = value
 
+    # collective_rpc ships `_attn_backends` to the workers by pickle, which vLLM refuses without this
+    os.environ["VLLM_ALLOW_INSECURE_SERIALIZATION"] = "1"
     from vllm import LLM
 
     llm = LLM(
@@ -73,6 +84,10 @@ def main() -> None:
         **({"speculative_config": entry.speculative_config}
            if entry.speculative_config else {}),
     )
+    # The attention backend each layer got, in the form run.py's BACKEND_RE reads: vLLM logged its choice at INFO up to
+    # 0.34 and at DEBUG from 0.35, so the log alone no longer says.
+    for name in sorted(set(sum(llm.collective_rpc(_attn_backends), []))):
+        print(f"Using {name} attention backend (asked the workers)")
     tok = llm.get_tokenizer()
     prompts = core.capture_prompts(llm, tok, k=args.k, new_tokens=args.new_tokens)
 
