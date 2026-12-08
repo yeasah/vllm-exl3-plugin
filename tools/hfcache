@@ -29,9 +29,13 @@
 #   tools/hfcache ls [PATTERN...]    ... restricted to matching repos
 #   tools/hfcache check [PATTERN...] per-file detail: what is present, what is not
 #   tools/hfcache path REPO[@REV]    print the snapshot directory
-#   tools/hfcache doctor             dangling refs, orphaned blobs, detached revs
+#   tools/hfcache doctor             dangling refs, orphaned blobs, detached revs,
+#                                    and the shared blob store (below)
 #   tools/hfcache doctor --fix-refs  delete dangling refs (nothing else)
 #   tools/hfcache doctor --rm-incomplete   delete `.incomplete` blobs (nothing else)
+#   tools/hfcache doctor --sweep-shared    collect unreferenced shared payloads
+#   tools/hfcache doctor --rm-dangling     delete shared links whose payload is gone
+#                                    and that no snapshot uses
 #   tools/hfcache prune [PATTERN...] interactive: pick repos, revisions or files, see
 #                                    exactly what goes and what it frees, delete
 #
@@ -55,6 +59,98 @@ DOC_SUFFIXES = (".md", ".txt", ".png", ".jpg", ".jpeg", ".gif", ".svg")
 DOC_NAMES = (".gitattributes", ".gitignore", "LICENSE", "USE_POLICY")
 
 TREE_FORMAT_VERSION = 1
+
+# ---- the shared blob store
+#
+# huggingface_hub 2.x deduplicates Xet files across repos: the payload lives once
+# at `<cache>/blobs/<2 hex>/<xet hash>`, each repo's `blobs/<etag>` becomes a
+# relative symlink to it, and a `<xet hash>.refs` manifest beside the payload
+# lists those links. So a snapshot entry is two hops from its bytes, and a
+# payload can belong to several repos at once.
+#
+# Two rules follow, and this tool broke both before it knew. A blob is named by
+# the repo entry a snapshot links to (`blob_of`, one hop), never by realpath:
+# realpath lands on the payload, and unlinking that from one repo's prune pulls
+# the file out from under every other repo sharing it, while leaving this repo's
+# link and the manifest behind. And a payload is only ever removed by the
+# library's own `sweep_shared_blob`, after the repo entries naming it are gone;
+# it takes the per-hash lock and re-validates the manifest, so a concurrent
+# download relinking the payload wins. Older huggingface_hub knows none of this:
+# deleting a repo there strands its payloads, and its `hf cache` cannot see them.
+
+XET_HASH = re.compile(r"[0-9a-f]{64}")
+
+
+def blob_of(link: Path) -> Path:
+    """The repo blob a snapshot entry names: one hop, lexically. Not realpath."""
+    if not link.is_symlink():
+        return link
+    return Path(os.path.normpath(link.parent / os.readlink(link)))
+
+
+def store_target(blob: Path, root: Path) -> Path | None:
+    """The shared payload a repo blob links to, whether or not it still exists."""
+    try:
+        target = Path(os.path.normpath(blob.parent / os.readlink(blob)))
+    except OSError:
+        return None
+    store = root / "blobs"
+    if (target.parent.parent == store and XET_HASH.fullmatch(target.name)
+            and target.parent.name == target.name[:2]):
+        return target
+    return None
+
+
+def shared_store():
+    """huggingface_hub's shared-blob module, or None when this huggingface_hub
+    predates the store. Private API, so probed rather than assumed: without it
+    this tool leaves payloads in place instead of reimplementing the locking."""
+    try:
+        from huggingface_hub.utils import _shared_blobs as sb
+
+        for name in ("sweep_shared_blob", "expected_shared_blob_freed_size",
+                     "unreferenced_shared_blobs", "is_shared_blobs_dir"):
+            getattr(sb, name)
+        return sb
+    except (ImportError, AttributeError):
+        return None
+
+
+def store_present(root: Path) -> bool:
+    return (root / "blobs" / ".huggingface-shared-blobs").is_file()
+
+
+def shared_freed(blobs: set[Path], root: Path) -> dict[Path, int]:
+    """{payload: bytes} for the shared payloads that removing the repo blobs
+    `blobs` would free: those whose every manifest reference is among them. A
+    payload another repo still links frees nothing; without the library, nothing
+    is claimed."""
+    sb = shared_store()
+    targets = {t for b in blobs if (t := store_target(b, root))}
+    if not targets or sb is None:
+        return {}
+    gone = {Path(os.path.abspath(b)) for b in blobs}
+    out = {}
+    for t in targets:
+        n = sb.expected_shared_blob_freed_size(t, blob_paths_to_delete=gone, cache_dir=root)
+        if n:
+            out[t] = n
+    return out
+
+
+def sweep(targets: set[Path], root: Path, log=print) -> None:
+    """Collect the payloads whose repo links were just removed, through the library."""
+    if not targets:
+        return
+    sb = shared_store()
+    if sb is None:
+        log(f"left {len(targets)} shared payload(s) in {root / 'blobs'}: this "
+            "huggingface_hub cannot collect them safely; a newer one's "
+            "`hfcache doctor --sweep-shared` can")
+        return
+    freed = sum(sb.sweep_shared_blob(t, cache_dir=root) for t in sorted(targets))
+    if freed:
+        log(f"collected {human(freed)} of shared payloads")
 
 
 def is_doc(path: str) -> bool:
@@ -314,7 +410,8 @@ def cmd_doctor(args):
         print(f"\nIncomplete blobs ({human(total)}):")
         for repo, blob in incomplete:
             print(f"  {repo.qualified}  {blob.name}  {human(blob.stat().st_size)}")
-    if not (dangling or detached or incomplete):
+    shared = shared_report(repos)
+    if not (dangling or detached or incomplete or shared["any"]):
         print("nothing to report")
         return
 
@@ -327,8 +424,88 @@ def cmd_doctor(args):
         for repo, blob in incomplete:
             blob.unlink()
             print(f"removed {repo.qualified} {blob.name}")
-    if not (args.fix_refs or args.rm_incomplete):
-        print("\n(read-only; pass --fix-refs and/or --rm-incomplete to act)")
+    root = cache_root()
+    if args.rm_dangling:
+        for repo, blob in shared["litter"]:
+            target = store_target(blob, root)
+            blob.unlink()
+            print(f"removed {repo.qualified} blobs/{blob.name[:12]} (dangling)")
+            # its manifest still lists it; sweeping drops the stale line
+            if (sb := shared_store()) and target:
+                sb.sweep_shared_blob(target, cache_dir=root)
+    if args.sweep_shared:
+        sb = shared_store()
+        if sb is None:
+            print("this huggingface_hub cannot collect shared payloads; upgrade it")
+        else:
+            freed = sum(sb.sweep_shared_blob(t, cache_dir=root) for t in sorted(shared["unreferenced"]))
+            print(f"collected {len(shared['unreferenced'])} shared payload(s), {human(freed)}")
+    if not (args.fix_refs or args.rm_incomplete or args.rm_dangling or args.sweep_shared):
+        print("\n(read-only; pass --fix-refs, --rm-incomplete, --rm-dangling and/or "
+              "--sweep-shared to act)")
+
+
+def shared_report(repos) -> dict:
+    """Print the shared blob store's problems; return them for the switches to act on.
+
+    Dangling links come in two kinds. One a snapshot still uses is a *lost file*:
+    the payload was removed while this repo needed it, by a tool that resolved it
+    by realpath (old `hf cache` delete, or this tool before it knew the store) and
+    unlinked it from another repo's prune. Only a re-download restores it. One no
+    snapshot uses is litter from the same cause, and safe to remove.
+    """
+    root = cache_root()
+    out = {"any": False, "lost": [], "litter": [], "unreferenced": {}}
+    if not store_present(root):
+        return out
+    for repo in repos:
+        blobs = repo.dir / "blobs"
+        if not blobs.is_dir():
+            continue
+        used: dict[Path, list[str]] = {}
+        for rev in repo.revisions:
+            if rev.dangling:
+                continue
+            for f in rev.path.rglob("*"):
+                if f.is_symlink():
+                    used.setdefault(blob_of(f), []).append(
+                        f"@{rev.commit[:8]} {f.relative_to(rev.path)}")
+        for b in sorted(blobs.iterdir()):
+            t = store_target(b, root)
+            if t is None or t.exists():
+                continue
+            if b in used:
+                out["lost"].append((repo, b, used[b]))
+            else:
+                out["litter"].append((repo, b))
+    sb = shared_store()
+    unmanifested = []
+    if sb is None:
+        print("\n! a shared blob store exists, but this huggingface_hub predates it:")
+        print("  its payloads cannot be checked or collected from here")
+    else:
+        out["unreferenced"] = sb.unreferenced_shared_blobs(root)
+        unmanifested = [t for t in sb.shared_store_blob_paths(root)
+                        if not t.with_name(t.name + ".refs").is_file()]
+    if out["lost"]:
+        print("\nLost files (snapshot links a shared payload that is gone; re-download):")
+        for repo, _blob, files in out["lost"]:
+            for f in files:
+                print(f"  {repo.qualified}{f}")
+    if out["litter"]:
+        print(f"\nDangling shared links no snapshot uses ({len(out['litter'])}, no space):")
+        for repo, b in out["litter"]:
+            print(f"  {repo.qualified}  blobs/{b.name[:12]}")
+    if out["unreferenced"]:
+        total = sum(out["unreferenced"].values())
+        print(f"\nShared payloads no repo links ({len(out['unreferenced'])}, {human(total)}):")
+        print("  stranded by a repo deleted without collecting them (older huggingface_hub)")
+    if unmanifested:
+        total = sum(t.stat().st_size for t in unmanifested)
+        print(f"\nShared payloads without a manifest ({len(unmanifested)}, {human(total)}):")
+        print("  the library never collects these; check what links them before removing")
+    out["any"] = bool(out["lost"] or out["litter"] or out["unreferenced"] or unmanifested)
+    return out
 
 
 # ---- prune
@@ -443,7 +620,7 @@ class PruneRepo:
                 if not (f.is_symlink() or f.is_file()):
                     continue
                 rel = str(f.relative_to(rev.path))
-                self.links_of.setdefault(resolve(f), set()).add(f)
+                self.links_of.setdefault(blob_of(f), set()).add(f)
                 # a split GGUF is one quant: its shards are one node, never half a model
                 if m := SHARD.match(rel):
                     if m.group(1) not in shards:
@@ -483,12 +660,14 @@ class PruneRepo:
         incomplete = {b for b in repo.incomplete}
         orphans = set()
         if blobs.is_dir():
+            # a dangling shared link counts too: its payload is gone and no
+            # snapshot needs it, so removing it is pure cleanup
             orphans = {
                 b
                 for b in blobs.iterdir()
-                if b.is_file()
+                if (b.is_file() or store_target(b, blobs.parent.parent) is not None)
                 and b not in incomplete
-                and resolve(b) not in self.links_of
+                and b not in self.links_of
             }
         for kind, label, files in (
             ("incomplete", "(incomplete downloads)", incomplete),
@@ -513,7 +692,7 @@ class PruneRepo:
         return self.stat[p]
 
     def blobs(self, n: Node) -> set[Path]:
-        return {resolve(link) for link in n.links}
+        return {blob_of(link) for link in n.links}
 
     def freed_by(self, links: set[Path]) -> set[Path]:
         """Blobs no link outside `links` reaches"""
@@ -523,13 +702,16 @@ class PruneRepo:
         mine = self.blobs(n) | n.extra
         sts = {b: s for b in mine if (s := self.st(b))}
         n.size = sum(s.st_size for s in sts.values())
-        n.frees = sum(
-            sts[b].st_size for b in self.freed_by(n.links) if b in sts and b in mine
-        ) + sum(sts[e].st_size for e in n.extra if e in sts)
+        root = self.repo.dir.parent
+        gone = (self.freed_by(n.links) & mine) | n.extra
+        # a repo's own blob frees its bytes; a shared one only once no repo links it
+        n.frees = sum(sts[b].st_size for b in gone
+                      if b in sts and store_target(b, root) is None)
+        n.frees += sum(shared_freed(gone, root).values())
         # ages from the node's weight files: a shared tokenizer or a rewritten config
         # says nothing about when the weights came or were last read, and stray
         # blobs date nothing but themselves
-        weights = {resolve(link) for link in n.links if link.name.endswith(WEIGHT_EXT)}
+        weights = {blob_of(link) for link in n.links if link.name.endswith(WEIGHT_EXT)}
         dated = [s for b, s in sts.items() if b in weights] or [
             s
             for b, s in sts.items()
@@ -540,6 +722,7 @@ class PruneRepo:
             n.added = max(s.st_mtime for s in big)
             n.used = max(s.st_atime for s in big)
         for b in mine:
+            # a process maps the payload, wherever it lives
             n.inuse.update(inuse.get(resolve(b), {}))
 
 
@@ -640,6 +823,10 @@ class Plan:
         self.freed = 0
         self.blobs: dict[PruneRepo, set[Path]] = {}
         self.warnings: list[str] = []
+        root = cache_root()
+        # every repo blob the plan removes, across repos: a payload two selected
+        # repos share is freed by the plan though by neither alone
+        removed: set[Path] = set()
         for pr, nodes in self.by_repo.items():
             if any(n.kind == "repo" for n in nodes):
                 self.freed += sum(
@@ -647,12 +834,18 @@ class Plan:
                     for f in pr.repo.dir.rglob("*")
                     if f.is_file() and not f.is_symlink()
                 )
+                blobs = pr.repo.dir / "blobs"
+                removed |= set(blobs.iterdir()) if blobs.is_dir() else set()
                 continue
             links = set().union(*(n.links for n in nodes))
             extra = set().union(*(n.extra for n in nodes))
             freed = pr.freed_by(links) | extra
             self.blobs[pr] = freed
-            self.freed += sum(s.st_size for b in freed if (s := pr.st(b)))
+            removed |= freed
+            self.freed += sum(
+                s.st_size for b in freed
+                if store_target(b, root) is None and (s := pr.st(b))
+            )
             for n in nodes:
                 if n.kind == "rev" and n.size > n.frees:
                     self.warnings.append(
@@ -690,6 +883,17 @@ class Plan:
                 f"in use by pid {pid}: {cmd} -- its files go now, their "
                 "space only when it exits"
             )
+        self.shared = shared_freed(removed, root)
+        self.freed += sum(self.shared.values())
+        # what would stay: shared payloads the plan unlinks that other repos still use
+        kept = {t for b in removed if (t := store_target(b, root))} - set(self.shared)
+        if kept and shared_store() is not None:
+            self.warnings.append(
+                f"{len(kept)} shared payload(s) stay: other repos link the same files")
+        if store_present(root) and shared_store() is None:
+            self.warnings.append(
+                "this huggingface_hub predates the shared blob store: shared payloads "
+                "are left in place (and not counted as freed)")
 
     @staticmethod
     def name(n: Node) -> str:
@@ -715,6 +919,16 @@ class Plan:
 
     def execute(self, log=print):
         root = cache_root()
+        # shared payloads behind every repo blob about to go, recorded while the
+        # links still say where they point; swept once all of them are gone
+        targets = set()
+        for pr, nodes in self.by_repo.items():
+            if any(n.kind == "repo" for n in nodes):
+                blobs = pr.repo.dir / "blobs"
+                entries = blobs.iterdir() if blobs.is_dir() else ()
+            else:
+                entries = self.blobs[pr]
+            targets |= {t for b in entries if (t := store_target(b, root))}
         for pr, nodes in self.by_repo.items():
             d = pr.repo.dir
             if any(n.kind == "repo" for n in nodes):
@@ -745,7 +959,7 @@ class Plan:
                             p = p.parent
                     log(f"removed {pr.repo.qualified}: {n.label}")
             for b in self.blobs[pr]:
-                b.unlink(missing_ok=True)
+                b.unlink(missing_ok=True)  # the repo entry; a shared payload is swept below
             # its last revision gone and nothing left in blobs: the repo itself,
             # not an empty shell
             snaps = d / "snapshots"
@@ -755,6 +969,7 @@ class Plan:
                 shutil.rmtree(d)
                 shutil.rmtree(root / ".locks" / d.name, ignore_errors=True)
                 log(f"removed {pr.repo.qualified} (nothing left in it)")
+        sweep(targets, root, log)
 
 
 def age(t):
@@ -1029,6 +1244,10 @@ def main():
     p.add_argument("pattern", nargs="*")
     p.add_argument("--fix-refs", action="store_true", help="delete dangling refs")
     p.add_argument("--rm-incomplete", action="store_true", help="delete .incomplete blobs")
+    p.add_argument("--rm-dangling", action="store_true",
+                   help="delete shared links whose payload is gone and no snapshot uses")
+    p.add_argument("--sweep-shared", action="store_true",
+                   help="collect shared payloads no repo links (through huggingface_hub)")
     p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser(
