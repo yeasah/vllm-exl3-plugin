@@ -18,18 +18,21 @@ the git history of the fork's branches, if vLLM ever becomes a place to send the
 **Optimization: everything else.** VRAM work above all, non-essential fixes, behaviour improvements. These live in
 the fork. A stock vLLM serves EXL3 without them, worse.
 
-## Vital, as of v0.34
+## Vital, as of v0.35
 
 | patch | what fails without it | where |
 |---|---|---|
 | an embedding built without `quant_config` takes the EXL3 config it is built under | a quantized embedding is unreachable on most model files (they never pass it): a load error for blockq, a silently dense embedding beside a quantized head on a tied model | `stock_compat._embedding_quant_config_default` (fork `be1219d32`) |
 | a fused QKV / gate_up tensor reaches an EXL3 parameter whole, with its shard id | the merged and QKV loaders hand a fused tensor whole only to vLLM's own two parameter types; Qwen3.5 EXL3 checkpoints do not load | `stock_compat._fused_shard_loading` (fork `00896553c`) |
 | an EXL3 parameter in a `ReplicatedLinear` loads whole through its own row loader | `ReplicatedLinear` has no v2 loader; quantized models through the Transformers backend do not load | `stock_compat._replicated_linear_loading` (fork `bacb74d98`) |
-| a Transformers-backend model's `output_multiplier` folded into the soft cap (MuseGlimmer) | every logprob, temperature-sampled choice and, through bf16 rounding near the cap's saturation, greedy output wrong: 28 of 106 argmaxes flipped on the bench's Muse backend entry; turboderp's Muse checkpoints quantize the vision adapter, which the native implementation builds as `nn.Linear`, so the backend is their only path | `stock_compat._transformers_logit_multiplier` (fork `40fb01056`) |
+| a Transformers-backend model's `output_multiplier` folded into the soft cap (MuseGlimmer) | every logprob, temperature-sampled choice and, through bf16 rounding near the cap's saturation, greedy output wrong: 28 of 106 argmaxes flipped on the bench's Muse backend entry; turboderp's Muse checkpoints quantize the vision adapter, which the native implementation builds as `nn.Linear`, so the backend is their only path | `stock_compat._transformers_logit_multiplier` (fork `40fb01056`); **stands down on v0.35**, which runs the model's own output head (#61276) and applies the multiplier itself -- folding it in as well applied it twice (KL 1.5 on the bench's Muse entry, 0.004 with the patch standing down) |
 | Spark-X2.6 (`Spark2_5ForCausalLM`, served by its maker's out-of-tree `vllm-spark2-5-plugin`): an EXL3 checkpoint's split `q_proj`/`k_proj`/`v_proj` mapped by shard id onto the plugin's fused `q_k_v_proj` | exllamav3 stores the q/k/v it split from the fused projection, and the plugin's loader maps only gate/up: `UnstableLlama/Spark-X2.6-4B-exl3` does not load. With it, 2.00bpw agrees with the bf16 reference on 75.8% of teacher-forced tokens (chat-formatted, 640 tokens) | `stock_compat._spark_exl3_names`, only when that plugin is installed and the model is built under an EXL3 config |
 | vLLM's LoRA wrappers find an EXL3 layer's device, and the head's dtype, without `.weight`; vLLM's MoE LoRA classes decline EXL3 routed experts, and an adapter with routed-expert weights is refused at `add_adapter` | `--enable-lora` cannot start on any EXL3 model: `_get_lora_device` raises `Unsupported base layer` on `exl3_trellis_<n>`, and the embedding wrapper (built for `embed_tokens` whatever the adapter targets) and the head's logits wrapper read `.weight` directly. On an EXL3 MoE model vLLM wraps every MoE layer, which needs a modular kernel `exl3_mgemm` is not; declined but unguarded, an adapter's expert weights would load and be dropped silently | `stock_compat._lora_on_exl3`, `stock_compat._lora_moe_on_exl3`; docs/lora.md |
+| an EXL3 Qwen4 MoE checkpoint that cannot supply Qwen's native chat encoder renders with its Jinja chat template (`tokenizer_mode` `qwen4` -> `hf`, only under `auto`) | vLLM picks `tokenizer_mode="qwen4"` for every `Qwen4MoeForConditionalGeneration`, which refuses any tokenizer without Qwen's remote-code `apply_chat_template`; turboderp's quants ship the compatibility `tokenizer_config.json` (no `auto_map`), so every chat request failed. Qwen notes the template can differ from the native encoding at the token level | `stock_compat._qwen4_tokenizer_mode` |
 | padding rows' expert id -1 becomes expert 0 at weight 0 at the MoE op's entry (`ops._skip_padding_rows`) | v0.34 routers mark CUDA-graph, DP and dummy padding rows with expert id -1 (`VLLM_MOE_SKIP_PADDING`, on by default): the grouped path's bincount raised (Qwen3.5-35B-A3B at TP=2 could not start), the per-row kernels read the pointer tables out of bounds, and the expert cache counted them as the last expert | `vllm_exl3_plugin/ops.py`, not a patch to vLLM: the op adapts to the new contract |
 | refuse to serve when expandable segments are on, torch lacks the #196258 fix and the process holds torch memory on two or more devices; checked after load and after warmup | PyTorch #196258: under expandable segments a freed page is unmapped on every device but only the current one is synchronized, so a kernel queued on another GPU writes into memory that is gone or remapped -- Xid 31, or silent corruption. vLLM's workers are one device each (measured at TP=2), so this checks an invariant; it is vital because nothing else stands between a broken one and corrupt output | `vllm_exl3_plugin/allocator_safety.py`, not a patch: a check in the plugin's load and warmup hooks |
+
+Since v0.35 the branch also carries six upstream backports from after the tag (HY4 Flash capability 12, Qwen4 MoE); they are not patches of ours and go at the v0.36 rebase ([patches.md](../patches.md), "Backports").
 
 Retired at v0.34: the Muse Glimmer vendored vision config (`1f3b03290`; upstream deleted the config, #60823).
 
@@ -37,7 +40,7 @@ Retired 2026-11-22: full decode graphs by default for EXL3 models with GDN layer
 Breakable capture failed for them because of the plugin's own stream guard, not vLLM (docs/upstream.md, "CUDA graphs
 under breakable capture"); with that fixed, vLLM's breakable default stands.
 
-## Optimization, carried on `appliance/v0.34.0`
+## Optimization, carried on `appliance/v0.35.0`
 
 - TurboQuant: `boundary:N` in `--kv-cache-dtype-skip-layers`; dtype conversion inside the continuation-prefill copy;
   slabbed continuation prefill (its invariant test, the slab dequant, the slabbing).

@@ -90,7 +90,7 @@ def make_embedding_class():
             """Open an n-gram table for streaming: exllamav3's own loader and RowTable, on a table file
             (`util/convert_ngram.py` output) or a directory holding one (`_ngram_source`)."""
             from exllamav3.loader.safetensors import SafetensorsCollection
-            from exllamav3.modules.quant.exl3_lib.ngram_codec import ROW_DIM, words_per_row
+            from exllamav3.modules.quant.exl3_lib.ngram_codec import words_per_row
             from exllamav3.modules.row_table import RowTable
 
             stc = SafetensorsCollection(model_dir)
@@ -111,9 +111,11 @@ def make_embedding_class():
                 raise ValueError(f"{key}: {offsets.shape[0]} offsets and {bias.shape[0]} biases for "
                                  f"{self.num_ngram_heads} heads")
             table.open(stc, True)
-            K = (table.row_words - 1) * 16 // ROW_DIM
-            if table.row_words != words_per_row(K) or self.embedding_dim != ROW_DIM:
-                raise ValueError(f"{key}: {table.row_words} words per row is not a K-bit {ROW_DIM}-wide ring")
+            # The ring is as wide as the layer's rows: 160 on Qwen3.8-Flash-Next (the codec's ROW_DIM), 128 on Qwen4
+            dim = self.embedding_dim
+            K = (table.row_words - 1) * 16 // dim
+            if not 1 <= K <= 8 or table.row_words != words_per_row(K, dim):
+                raise ValueError(f"{key}: {table.row_words} words per row is not a K-bit {dim}-wide ring")
             self._stc, self._table, self._K = stc, table, K
             self._head_offsets = offsets
             self._head_bias = bias.half().contiguous().to(self._rows.device)

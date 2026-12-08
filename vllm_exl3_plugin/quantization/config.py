@@ -29,6 +29,7 @@ import json
 import os
 import re
 import struct
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -273,7 +274,10 @@ class EXL3Config(QuantizationConfig):
             # Read in the process that builds the model, through the pickled config: engram.py patches vLLM's
             # Qwen4Exp only for that architecture (its import costs ~2 s, too much for every model)
             self._architectures = list(getattr(hf_config, "architectures", None) or [])
-            if any(a.startswith("Qwen4Exp") for a in self._architectures):
+            # Keyed on the PLE layers, not the architecture name: the released Qwen4 MoE is `Qwen4Moe*` on vLLM's
+            # Qwen4Exp classes, and a missed match falls back to a dense table (~38 GiB) that took a 40 GiB host down
+            self._uses_ple = bool(getattr(text, "ple_layer_ids", None))
+            if self._uses_ple:
                 # The n-gram table (18-30 GiB) is fetched here, in the frontend, before the engine's startup
                 # watchdog runs; the engine then finds it in the cache
                 from .. import engram
@@ -982,7 +986,9 @@ class EXL3Config(QuantizationConfig):
         self, layer: torch.nn.Module, prefix: str
     ) -> QuantizeMethodBase | None:
         _refuse_microbatching()
-        if any(a.startswith("Qwen4Exp") for a in getattr(self, "_architectures", ())):
+        # Also whenever vLLM's Qwen4Exp n-gram module is loaded, whatever the config calls its PLE layers: the model
+        # imports it before any layer asks for a method, and a missed patch means a dense table in host RAM
+        if getattr(self, "_uses_ple", False) or "vllm.models.qwen4_exp.common.ngram_embedding" in sys.modules:
             # Before the model reaches its n-gram layer: earlier layers ask for their methods first
             from .. import engram
 

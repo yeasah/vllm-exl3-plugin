@@ -23,6 +23,9 @@ def apply() -> None:
     from vllm.model_executor.layers.vocab_parallel_embedding import VocabParallelEmbedding
 
     _embedding_quant_config_default(VocabParallelEmbedding)
+    from vllm.config import ModelConfig
+
+    _qwen4_tokenizer_mode(ModelConfig)
     _fused_shard_loading(MergedColumnParallelLinear, QKVParallelLinear)
     _replicated_linear_loading(ReplicatedLinear)
     try:
@@ -67,6 +70,49 @@ def apply() -> None:
         from . import hy4_engram
 
         hy4_engram.patch(hy4_engram_module)
+
+
+def _qwen4_tokenizer_mode(ModelConfig) -> None:
+    """An EXL3 Qwen4 checkpoint that cannot supply Qwen's native chat encoder renders with its Jinja template.
+
+    vLLM picks `tokenizer_mode="qwen4"` for every `Qwen4MoeForConditionalGeneration` under `auto`, and that mode refuses
+    any tokenizer without Qwen's own `apply_chat_template` -- remote code (`tokenization_qwen4.py`), reached only through
+    an `AutoTokenizer` entry in `tokenizer_config.json`'s `auto_map` and only under `trust_remote_code`. turboderp's
+    quants ship the compatibility `tokenizer_config.json` (no `auto_map`) with `chat_template.jinja`, so every chat
+    request failed. Here such a checkpoint gets `hf`, which renders that template; Qwen notes it can differ from the
+    native encoding at the token level. Only `auto` is touched, only under an EXL3 checkpoint, and only where the native
+    encoder is unreachable: with remote code trusted and an `auto_map`, vLLM's choice stands.
+    """
+    original = ModelConfig.__post_init__
+    if getattr(original, "_exl3_patched", False):
+        return
+
+    @functools.wraps(original)
+    def __post_init__(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        if self.tokenizer_mode != "qwen4":
+            return
+        quant = getattr(self.hf_config, "quantization_config", None) or {}
+        method = quant.get("quant_method") if isinstance(quant, dict) else getattr(quant, "quant_method", None)
+        if method != "exl3":
+            return
+        from vllm.transformers_utils.config import try_get_tokenizer_config
+
+        tok = try_get_tokenizer_config(self.tokenizer, trust_remote_code=self.trust_remote_code,
+                                       revision=self.tokenizer_revision) or {}
+        native = self.trust_remote_code and "AutoTokenizer" in (tok.get("auto_map") or {})
+        if not native:
+            from .log import init_logger
+
+            init_logger(__name__).warning(
+                "Qwen4 native chat encoding is unavailable for this EXL3 checkpoint (%s); rendering with its chat "
+                "template (tokenizer_mode=hf), which Qwen notes can differ from the native encoding",
+                "no AutoTokenizer in its tokenizer_config.json" if self.trust_remote_code
+                else "remote code is not trusted")
+            self.tokenizer_mode = "hf"
+
+    __post_init__._exl3_patched = True
+    ModelConfig.__post_init__ = __post_init__
 
 
 def _is_exl3(quant_config) -> bool:
