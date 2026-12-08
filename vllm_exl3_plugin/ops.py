@@ -1126,12 +1126,58 @@ def _exl3_moe_mm(
             and (num_tokens >= _GROUPED_MIN_TOKENS
                  or (stage >= 0 and num_tokens > _LEAN_MAX_TOKENS and cpu_offload.throughput_offload()))):
         # --performance-mode throughput: offloaded experts past the per-row kernel's UVA cliff are staged by routing
+        _tune_captured_path(args, stage, num_tokens)
         return _moe_grouped(*args, stage=stage)
+    return _moe_as_captured(args, stage, num_tokens)
+
+
+def _moe_as_captured(args, stage, num_tokens):
+    """What a batch runs under graph capture: the per-row kernel, offloaded experts staged whole."""
     if stage >= 0 and num_tokens > cpu_offload.STAGE_MIN_TOKENS:
         staged = cpu_offload.stage_all(stage)
         if staged is not None:
             args = (*args[:3], staged[0], *args[4:6], staged[1], *args[7:9], staged[2], *args[10:])
     return _moe_per_row(*args)
+
+
+#: Per-row shapes already run eagerly in this process (`_tune_captured_path`)
+_CAPTURE_TUNED: set = set()
+
+
+#: Batch sizes vLLM captures CUDA graphs at, recorded while the model is built (`note_capture_sizes`); empty under
+#: enforce_eager
+_CAPTURE_SIZES: frozenset = frozenset()
+
+
+def note_capture_sizes() -> None:
+    """Record vLLM's capture sizes. Called as an EXL3 MoE layer is built: inside a forward vLLM's current config may
+    be a default one."""
+    global _CAPTURE_SIZES
+    from vllm.config import get_current_vllm_config
+
+    config = get_current_vllm_config()
+    eager = config.model_config is not None and config.model_config.enforce_eager
+    _CAPTURE_SIZES = frozenset(() if eager else getattr(config.compilation_config, "cudagraph_capture_sizes", None) or ())
+
+
+def _tune_captured_path(args, stage, num_tokens) -> None:
+    """Run the per-row kernel once, eagerly, at a size vLLM will capture, so exllamav3 has tuned it by then.
+
+    Outside capture a batch this large runs grouped; under capture it runs per row, so vLLM's eager warmup at a capture
+    size never reaches the kernel the capture launches. exllamav3 autotunes a cooperative kernel on its first launch
+    at a shape, synchronizing the stream to time it, which a capture forbids: with no tuning already in its on-disk
+    cache, capture failed (`operation not permitted when stream is capturing`, coop_autotune.cu) on Qwen3.5-35B-A3B
+    and Qwen4-35B-A3B alike. Once per shape and process; the result is discarded.
+    """
+    if num_tokens not in _CAPTURE_SIZES:
+        return
+    x, gate_trellis, down_trellis = args[0], args[3], args[9]
+    key = (num_tokens, x.shape[1], tuple(gate_trellis.shape), tuple(down_trellis.shape), args[12], args[13],
+           args[14], args[16], args[17], x.device.index)
+    if key in _CAPTURE_TUNED:
+        return
+    _moe_as_captured(args, stage, num_tokens)
+    _CAPTURE_TUNED.add(key)
 
 
 

@@ -165,6 +165,9 @@ class EXL3MoEMethod(FusedMoEMethodBase):
         names = quant_config.stored_tensor_names()
         self.mcg = "mcg" in names
         self.mul1 = "mul1" in names
+        from .. import ops
+
+        ops.note_capture_sizes()   # while the model is built, where vLLM's config is current
 
     def create_weights(
         self,
