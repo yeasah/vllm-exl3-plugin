@@ -143,6 +143,13 @@ models:
       max_model_len: auto
     vram: 15.5
   - model: yeasah/Qwen3.8-27B-exl3
+    suffix: tq4
+    revision: 3.50bpw-H5
+    vllm_args:
+      kv_cache_dtype: turboquant_4bit_nc
+      max_model_len: auto
+    vram: 15.5
+  - model: yeasah/Qwen3.8-27B-exl3
     revision: 4.00bpw
     vram: 31
 - model: meta-models/Muse-Glimmer-30B
