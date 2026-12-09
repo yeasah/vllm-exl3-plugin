@@ -44,7 +44,7 @@ rather than on `main`, so there is no nightly wheel for it either. The released
 PyPI wheel is the stable source. Confirm afterwards that the version string
 names the base tag, the patch count, our commit and `.precompiled`:
 
-    vllm-0.35.1.dev24+g5b91cca83
+    vllm-0.35.1.dev25+g6089ff6ee
 
 **The tag fetch has to happen before the install, and this file used to have it
 after.** A submodule is cloned with no tags at all (the refspec is
@@ -56,14 +56,14 @@ claims **`0.1.dev20058+g1a736c073.precompiled`** — which is what this file use
 to tell you to expect. Nothing gates on it, but `vllm.__version__` is recorded
 in every `bench/` env block and in any bug report, and `0.1` names neither the
 base nor the patches. Fetching first costs nothing and produces the string
-above: `0.35.1` is scm's guess at the *next* release, `dev24` is our twenty-four
-commits (backports included), `g5b91cca83` is which ones.
+above: `0.35.1` is scm's guess at the *next* release, `dev25` is our twenty-five
+commits (backports included), `g6089ff6ee` is which ones.
 
 The same fetch is what makes `git describe` legible in the submodule, so
 `bench/` provenance names the base instead of reading
 `src.vllm.describe: 1a736c073`:
 
-    v0.35.0-24-g5b91cca83b    # base tag and patch count, both legible
+    v0.35.0-25-g6089ff6eef    # base tag and patch count, both legible
 
 For a build where fetching tags is not wanted, `SETUPTOOLS_SCM_PRETEND_VERSION_FOR_VLLM`
 overrides the whole computation — but it goes stale on the next commit, so it is
@@ -126,6 +126,7 @@ Newest last; the branch applies them in this order on top of `v0.35.0` and the b
 | [`562bca214`](https://github.com/yeasah/vllm/commit/562bca214) | **The extensible KV cache's margin floor is a flat 1 GiB** -- 6% of a 16 GiB card, 12% of an 8 GiB one, and measured unused on one (a 260K-token prompt grew torch 0.16 GiB, inside the measured reserve). On CUDA the floor is now 2% of device memory between 256 MiB and the old 1 GiB (datacenter parts unchanged), the non-torch share half of it; `VLLM_KV_CACHE_MARGIN_FLOOR_MB` overrides. Qwen3.8-27B TurboQuant, 512-token chunks: KV 3.89 → 4.56 GiB. |
 | [`3df9f513c`](https://github.com/yeasah/vllm/commit/3df9f513c) | **Prompt logits are computed 1024 rows at a time whatever the vocabulary** -- 485 MiB of bf16 logits at Qwen3.5's 248k -- and the step that sizes an extensible KV cache requests prompt logprobs whenever they are allowed, so that chunk fed every user's transient reserve. Chunks to 64 MiB of logits, the row size learned once from a discarded one-row probe so a prompt that fits one chunk is computed in one call as before. At `vllm serve`'s 2048-token batches: reserve 0.96 → 0.48 GiB, KV +17%, the same as disabling logprobs; a 2000-token prompt-logprob request 2.90 → 2.96 s. |
 | [`5b91cca83`](https://github.com/yeasah/vllm/commit/5b91cca83) | **Sparse MLA's profiling placeholder is sized for a decompression it never does.** The profile run allocates a worst-case `kv_b_proj` output for the whole chunked-prefill workspace; a sparse impl without masked MHA only decompresses each sequence's top-k, so the placeholder is capped at `max_num_seqs x index_topk` rows. HY4 Flash sc_2.00bpw on 16 GiB (TP=1, experts on the host): 3.5 GiB of a 6.0 GiB profiled peak; the KV estimate 0.34 -> 3.36 GiB, and 8K context serves. Formerly an uncommitted edit in vllm-stock. |
+| [`6089ff6ee`](https://github.com/yeasah/vllm/commit/6089ff6ee) | **`gpu_memory_utilization` below 1.0 bounded the KV cache's size, not the process.** Pre-snapshot memory (the CUDA context) was uncharged, torch's cap followed the device's free memory, and loading, profiling and warmup ran uncapped, so an engine on a shared or split card borrowed past its budget. The process's own usage now comes from NVML per-PID (`Platform.process_device_memory`) and is charged, the KV sizing keeps the non-torch reserve inside the budget, and torch is capped at the budget from worker init on; overstepping is an OOM. gemma-4-26B-A4B 2.54bpw at 0.85 of 15.52 GiB, serving: peak 14.90 -> 13.10 GiB against 13.19. Configs below 1.0 get what their budget really holds (that one: ~8K of fp8 KV, where it reached 32K by borrowing). |
 
 ## Offering these upstream
 

@@ -42,6 +42,8 @@ under breakable capture"); with that fixed, vLLM's breakable default stands.
 
 ## Optimization, carried on `appliance/v0.35.0`
 
+- `gpu_memory_utilization` below 1.0 is a hard cap on what the process holds (`6089ff6ee`): pre-snapshot memory charged through NVML per-PID, torch capped at the budget from worker init and after sizing. An optimization by the policy's test -- the plugin serves without it -- but the appliance depends on it for shared cards and fractional splits ([memory-accounting.md](memory-accounting.md), "The budget is a hard cap").
+
 - TurboQuant: `boundary:N` in `--kv-cache-dtype-skip-layers`; dtype conversion inside the continuation-prefill copy;
   slabbed continuation prefill (its invariant test, the slab dequant, the slabbing).
 - The workspace floor (a discarded profiling phase no longer sets it; V2 runner only now).

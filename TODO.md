@@ -53,19 +53,19 @@ Never reuse a retired slug for different work.
 
 ## `kv-budget-margin` — Make `gpu_memory_utilization` mean what it says
 
-**Outcome:** a utilization knob that is safe to turn: a declared context the engine keeps on any attention
-backend, without the operator finding the ceiling by an OOM at first inference.
+**Outcome:** a utilization knob that is a trustworthy limit: below 1.0 a hard cap on what the engine holds, which the
+appliance relies on for shared cards and fractional splits, and at 1.0 a declared context the engine keeps on any
+attention backend without finding the ceiling by an OOM at first inference.
 
-**Unblocks:** reachable rather than discoverable long context on small cards. TurboQuant already reaches it
-(27B 3.00 + `turboquant_4bit_nc` serves 262144 declared context at 0.985 on 16 GiB); other backends do not.
+**Done (2026-12-09):** the budget is a hard cap on the fork -- pre-snapshot memory charged through NVML per-PID,
+torch capped at the budget from worker init and after sizing, the KV sizing keeping the same non-torch room; the
+measured overshoot went from 1.7 GiB to none ([docs/memory-accounting.md](docs/memory-accounting.md), "The budget is
+a hard cap"). Recipes that set a fraction below 1.0 move with it.
 
-**Candidate:** (1) the general workspace hook for backends beyond TurboQuant, FlashInfer first (0.385 GiB
-it does not declare, and it is the default); (2) stop making the operator retype the ceiling every startup
-already prints (`free/total`): `gpu_memory_utilization=auto` from the init snapshot, or the appliance reading
-NVML before launch; (3) charge the process's pre-snapshot usage (~0.16 GiB) and a bytes allowance for
-post-sizing growth (~0.06–0.12 GiB, now seen on two models), which on WSL is a 3× prefill cost rather than
-an OOM. Out of scope: non-torch growth after the snapshot (JIT loading) and request-shaped
-allocations, which are admission control. Evidence: [docs/memory-accounting.md](docs/memory-accounting.md).
+**Left:** (1) the general workspace hook for backends beyond TurboQuant, FlashInfer first (0.385 GiB it does not
+declare, and it is the default); (2) non-torch growth after sizing (JIT loading, late cudaMalloc), which torch's cap
+cannot see -- measure how much it is before deciding whether it needs a reserve of its own. Out of scope:
+request-shaped allocations, which are admission control.
 
 ## `bench-gaps` — What the bump gate still cannot see
 

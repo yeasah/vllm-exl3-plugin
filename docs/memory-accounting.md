@@ -910,6 +910,41 @@ type, once with `shm`, nothing under `--language-model-only`) and the CPU KV off
 (`kv_offloading_size`). A ratio of host RAM is gone: the growth is bytes and does not scale with the host. Shrinking
 the 2 GiB itself (compile workers, the drafter's load) was left for later.
 
+## The budget is a hard cap (2026-12-09)
+
+Until v0.35, `gpu_memory_utilization` below 1.0 bounded how large the extensible KV cache was *sized*, not how
+much the process *held*. Three things let an engine borrow past its budget, and all three are fixed on the fork's
+`appliance/v0.35.0`:
+
+- **Memory held before the startup snapshot was not charged.** The sizing measured usage as free memory lost since
+  the snapshot, so the CUDA context and anything else the process held earlier (0.13-0.5 GiB) came out of no budget.
+  The platform now reports what the process holds on the device (`process_device_memory`: NVML per-PID, which the
+  CUDA container toolkit translates inside containers -- checked on Docker Desktop/WSL2, Docker CE and rootless
+  Podman), and the sizing charges whichever of the two counts is larger.
+- **Torch's cap followed physical free memory.** After sizing, torch was allowed to reserve whatever stayed free on
+  the device, budget or not. Under a budget below the device it is now held to the budget less what the process
+  holds outside torch, the cache once extended, and the room kept for non-torch allocations; the KV sizing keeps
+  that same room, so the two agree.
+- **Startup ran uncapped.** Loading, profiling and warmup happen before the sizing sets any cap: gemma-4-26B-A4B
+  2.54bpw at 0.85 of 15.52 GiB (a 13.19 GiB budget) reached 15.26 GiB profiling its vision encoder. Torch is now
+  capped from worker init, at the budget less what the process already holds outside it.
+
+Overstepping now fails with an out-of-memory error inside the engine, which is the point: on a shared card, or one
+split between engines, the alternative is taking memory someone else was promised. Measured on that gemma config
+serving a ~5.7K-token prefill and eight concurrent sampled requests, the engine peaked at **14.90 GiB** before and
+**13.10 GiB** after, against 13.19.
+
+The cost is honesty: what a budget fits is now what it fits. The same config, which started at 32K before by
+borrowing, fits about 8K of fp8 KV (0.86 GiB after its 9.93 GiB of weights, ~1.1 GiB outside torch, the kept
+transient and the reserve). Recipes that set `gpu_memory_utilization < 1` were sized against the old, borrowing
+behaviour and move with this. At 1.0 nothing changes.
+
+Two sizing errors were found on the way, both in the plugin's scratch pool (`ops._scratch`), and both fixed: a
+buffer per CUDA stream left the profiling run's copies resident beside warmup's (v0.35 profiles on the default
+stream and serves on its own; 0.85 GiB on gemma-4-26B), and growing a buffer held the old one until the new one was
+allocated, so a routing-driven growth of a few MiB needed ~770 MiB free at once. Not caught by the cap: non-torch
+growth after sizing (JIT loads, kernels that cudaMalloc late), which torch's cap cannot see.
+
 ## Open
 
 - **Whether FlashInfer's two workspaces are both necessary**, or whether the
