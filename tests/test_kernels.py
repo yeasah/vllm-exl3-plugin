@@ -620,6 +620,65 @@ class TestReconstructScratchPool(unittest.TestCase):
             "pooling did not stop the per-call scratch allocations",
         )
 
+    def test_one_buffer_per_slot_across_streams(self):
+        """A slot used on one stream and then another keeps one buffer, not one per stream.
+
+        vLLM 0.35 profiles on the default stream and warms up and serves on its own; keyed by stream, every slot
+        was duplicated and the profile's copies stayed live for good (0.85 GiB on gemma-4-26B-A4B 2.54bpw).
+        """
+        if not torch.cuda.is_available():
+            self.skipTest("needs CUDA")
+        from vllm_exl3_plugin import ops
+
+        dev = torch.device("cuda", 0)
+        saved = ops.SCRATCH_POOL
+        ops.SCRATCH_POOL = 1
+        ops._SCRATCH.clear()
+        try:
+            ops._scratch("probe", (1024, 256), torch.float, dev)
+            side = torch.cuda.Stream(dev)
+            side.wait_stream(torch.cuda.current_stream(dev))
+            with torch.cuda.stream(side):
+                ops._scratch("probe", (1024, 256), torch.float, dev)
+            torch.cuda.current_stream(dev).wait_stream(side)
+            self.assertEqual(len(ops._SCRATCH), 1, f"one slot became {list(ops._SCRATCH)}")
+        finally:
+            ops._SCRATCH.clear()
+            ops.SCRATCH_POOL = saved
+
+    def test_growth_releases_first_and_keeps_headroom(self):
+        """Growing a slot frees the old buffer before allocating, and leaves room for small wobbles.
+
+        The grouped MoE's slot count wobbles with routing: gemma-4-26B-A4B asked for 768 MiB beside a held 765 at
+        each serving prefill and ran out of memory. A growth must never need old + new at once, and a request a
+        little past the high-water mark must not grow again.
+        """
+        if not torch.cuda.is_available():
+            self.skipTest("needs CUDA")
+        from vllm_exl3_plugin import ops
+
+        dev = torch.device("cuda", 0)
+        saved = ops.SCRATCH_POOL
+        ops.SCRATCH_POOL = 1
+        ops._SCRATCH.clear()
+        mib = 1 << 20
+        try:
+            ops._scratch("probe", (64 * mib,), torch.uint8, dev)
+            torch.cuda.synchronize(dev)
+            torch.cuda.reset_peak_memory_stats(dev)
+            base = torch.cuda.memory_allocated(dev) - 64 * mib
+            ops._scratch("probe", (65 * mib,), torch.uint8, dev)     # a small growth
+            torch.cuda.synchronize(dev)
+            grown = ops._SCRATCH[("probe", dev)].numel()
+            self.assertGreaterEqual(grown, 72 * mib, "growth took no headroom")
+            self.assertLess(torch.cuda.max_memory_allocated(dev) - base, 64 * mib + grown,
+                            "the old buffer was still held when the new one was allocated")
+            ops._scratch("probe", (70 * mib,), torch.uint8, dev)     # inside the headroom: no regrowth
+            self.assertEqual(ops._SCRATCH[("probe", dev)].numel(), grown)
+        finally:
+            ops._SCRATCH.clear()
+            ops.SCRATCH_POOL = saved
+
 
 @requires_gpu
 class TestTiledReconstruct(unittest.TestCase):

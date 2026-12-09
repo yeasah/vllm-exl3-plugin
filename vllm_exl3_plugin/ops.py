@@ -490,7 +490,7 @@ SCRATCH_POOL = int(env.get("SCRATCH_POOL", "1"))
 #: the profile run -- which runs at `max_num_batched_tokens`, the same width as
 #: the widest real chunk -- so it lands inside the profiled activation and the
 #: budget accounts for it.
-_SCRATCH: dict[tuple[str, torch.device, int], torch.Tensor] = {}
+_SCRATCH: dict[tuple[str, torch.device], torch.Tensor] = {}
 
 
 def _scratch(
@@ -513,14 +513,30 @@ def _scratch(
     nbytes = math.prod(shape) * dtype.itemsize
     if not SCRATCH_POOL or torch.cuda.is_current_stream_capturing():
         return torch.empty(shape, dtype=dtype, device=device)
-    # Keyed by stream as well as slot: under dual-batch overlap two ubatches run
-    # concurrently on different streams, and sharing one buffer between them
-    # would be a data race that corrupts quietly rather than failing. One buffer
-    # per stream is the same answer the attention workspace reaches with lanes.
-    key = (slot, device, torch.cuda.current_stream(device).cuda_stream)
+    # Not keyed by stream. It was, for dual-batch overlap, where two ubatches run
+    # concurrently on different streams; but EXL3 refuses microbatching
+    # (`_refuse_microbatching`) and `_one_stream` refuses EXL3 kernels on two
+    # streams within a forward, so one slot is never in use on two streams at
+    # once. Keyed by stream, every slot was duplicated whenever vLLM moved to
+    # another stream: v0.35 profiles on the default stream and warms up and
+    # serves on its own, and the profile's buffers stayed live beside warmup's
+    # for good -- 0.85 GiB on gemma-4-26B-A4B 2.54bpw (2026-12-09), which the
+    # KV cache then went without.
+    key = (slot, device)
     buf = _SCRATCH.get(key)
     if buf is None or buf.numel() < nbytes:
-        buf = torch.empty(nbytes, dtype=torch.uint8, device=device)
+        size = nbytes
+        if buf is not None:
+            # Growing: release the old buffer first, so a growth needs only the new size free (and the allocator's
+            # retry can return the old block), and take 1/8 more than before. A size that wobbles with routing --
+            # the grouped MoE's slot count -- otherwise regrew by a few MiB in serving while warmup's buffer was
+            # still held: gemma-4-26B-A4B asked for 768 MiB beside 765 at every margin phase's first prefill and
+            # ran out of memory (2026-12-09). Freeing first is safe: the block goes back to this stream's pool, and
+            # work queued on it before the free stays ordered before any reuse.
+            size = max(nbytes, buf.numel() + buf.numel() // 8)
+            del _SCRATCH[key]
+            buf = None
+        buf = torch.empty(size, dtype=torch.uint8, device=device)
         _SCRATCH[key] = buf
     return buf[:nbytes].view(dtype).view(shape)
 
