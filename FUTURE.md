@@ -22,6 +22,12 @@ the evidence lives in the note it links. When one becomes active, it moves to TO
 - `yaqa-vram-pr` — exllamav3 PR #395 cuts the YAQA factor pass's VRAM (the 27B's needed 4x48 GB). Try it before it
   merges when the quant pipeline next probes new models. [docs/yaqa.md](docs/yaqa.md)
 
+- `bench-position-masks` — A per-entry way to mask known weak decision points out of `bench/`'s KL and greedy
+  checks, so one fragile position stops loosening a whole entry's bounds. Twice so far: minicpm5 blockq prompt 0's
+  token-21 near-tie (flips at most bumps), and trellis graphs tp2's position 13, 'I' vs '<think>', which kernel
+  choice alone moves by KL 0.026 and which needed a looser `tp_tolerance` at the 0.35 bless. Worth building if
+  it recurs. `MINICPM_BLOCKQ_P0_NEAR_TIE` and the entry's comment in [bench/suite.py](bench/suite.py)
+
 ## Leads from results
 
 - `recall-calibration` — Recall rows in the calibration lift kept by 3-5 points at 3 bpw on MiniCPM5-2B (three
