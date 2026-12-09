@@ -460,21 +460,17 @@ ENTRIES: list[Entry] = [
         "boundary skips, which is the case that works where Laguna's does not",
     ),
     Entry(
-        label="qwen3.8-27B 3.0bpw blockq MTP fp8",
-        known_broken="v0.34 (2026-11-22): refuses at startup, 0 KV blocks. After "
-        "warmup 2.48 GiB is free, and the extensible KV cache keeps the 1.47 GiB "
-        "transient plus a margin of 0.75 x that (~1.1 GiB) back, so nothing is left "
-        "at gpu_memory_utilization 0.95. Before v0.34 it OOMed at first inference "
-        "instead (exl3_mm could not get 272 MiB with 217 MiB free): the same "
-        "doesn't-fit, now caught at startup. The 0.75 fraction is upstream's GB200 "
-        "figure; whether a smaller one is safe on small cards is the open question "
-        "beside TODO `late-slots`",
+        label="qwen3.8-27B 3.0bpw blockq fp8",
+        # Was "... MTP fp8", known broken from v0.34 (0 KV blocks at startup) and MTP dropped 2026-12-09. On v0.35 with
+        # the scratch-pool fixes it came to 0.47 GiB short, 0.16 at max_num_seqs 8. Explained: the transient the
+        # extensible cache keeps is a real one-layer MLP step at the 2048-token batch, measured in eager warmup even
+        # when serving uses graphs -- gate_up's 544 MiB still live while down_proj makes its 320 + 272 -- plus 0.5 x
+        # that as margin, on a 16 GiB card. The MTP drafter's memory was the difference, and the entry is for fp8 KV.
         model="turboderp/Qwen3.8-27B-exl3",
         revision="3.00bpw",
         tier="full",
         fixture="blockq",
         kv_cache_dtype="fp8",
-        speculative_config={"method": "mtp", "num_speculative_tokens": 3},
         language_model_only=True,
         # Tight on a 16 GiB card, and the requirement is mostly a *constant*:
         # halving max_model_len 4096 -> 2048 moved it only 0.93 -> 0.88 GiB,
@@ -486,8 +482,8 @@ ENTRIES: list[Entry] = [
         gpu_memory_utilization=0.95,
         exercises="the fp8 KV cache, which no other entry uses. Originally "
         "paired with MTP on the belief that MTP could not use turboquant; that "
-        "belief was wrong (see the sibling), so the MTP half is redundant and "
-        "the fp8 half is what this entry is for.\n\n"
+        "belief was wrong (see the sibling), so the MTP half was redundant and "
+        "is gone: the fp8 half is what this entry is for.\n\n"
         "**It is also the entry that found a silent environment dependency.** "
         "vLLM selects FlashInfer for fp8 KV on this model (head_dim 256, "
         "hybrid), and FlashInfer needs either the `flashinfer_cubin` package or "
