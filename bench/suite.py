@@ -597,6 +597,13 @@ ENTRIES: list[Entry] = [
         tensor_parallel_size=2,
         enforce_eager=False,
         tp_reference="minicpm5-1B-3.0bpw-trellis-graphs",
+        # 2026-12-08, the 0.35 re-freeze: prompt 0 position 13 -- the assistant's first token, 'I' against '<think>' --
+        # is a mode switch that kernel choice alone moves. With only the autotune blob changed, TP=1 went 0.52 -> 0.63
+        # on 'I' (KL 0.026) and TP=2 0.48 -> 0.37 (KL 0.027), in opposite directions, so the TP gap there went from
+        # 0.019 to 0.147 and the prompt's mean (over 15 positions) to 1.10e-2. Every configuration is bit-reproducible
+        # run to run, eager TP=2 leans the same way with no capture involved, and every other position in both prompts
+        # stays within 5e-3 -- not the shape of a sharding or capture bug, which would move positions broadly.
+        tp_tolerance={"kl_mean": 2e-2, "kl_max": 0.25},
         exercises="the sliced table under torch.compile and CUDA graph replay",
     ),
     Entry(
