@@ -208,10 +208,13 @@ def _patch_offload_summary() -> None:
             return model
         finally:
             if snap:
-                from .expert_cache import _dump_snapshot
+                from .expert_cache import _dump_snapshot, _patch_worker
 
                 rank = getattr(vllm_config.parallel_config, "rank", 0)
                 _dump_snapshot(f"{snap}.load.rank{rank}", "model load")
+                # The profiling run's and warmup's snapshots hook the worker, which the expert cache does only when
+                # it is in use; with no pending layers the hooks pass vLLM's numbers through unchanged
+                _patch_worker()
 
     base_loader.BaseModelLoader.load_model = load_model_marked
 

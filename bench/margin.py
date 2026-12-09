@@ -146,6 +146,13 @@ def main() -> None:
             phases[name]()
         except Exception as e:  # an OOM is the result being looked for, not a crash of the run
             err = f"{type(e).__name__}: {str(e)[:200]}"
+            # Where it allocated: a margin failure that cannot say is not actionable
+            import traceback
+
+            frames = [f for f in traceback.extract_tb(e.__traceback__) if "/torch/" not in f.filename][-8:]
+            print(f"BENCH_MARGIN_ERROR_SITE {name}:\n" + "".join(
+                f"    {f.filename.rsplit('/', 3)[-3:] and '/'.join(f.filename.rsplit('/', 3)[-3:])}:{f.lineno} {f.name}\n"
+                for f in frames), end="", flush=True)
         torch.cuda.synchronize()
         after = torch.cuda.memory_stats()
         free, _ = torch.cuda.mem_get_info()
