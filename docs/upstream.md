@@ -616,6 +616,11 @@ rotary dims does not:
 |---|---|---|---|
 | Spark-X2.6-4B 4.00bpw (1M; full 64 + sliding 256 rotary dims) | 640 MiB | 2.63 GiB | no: config length |
 | HY4 Flash, a TP=2 rank (1M) | 1 GiB | 5.59 GiB | yes: 32 MiB at 32K |
+| LFM3-1.7B 2.0bpw (two RoPE configurations, 64 MiB each) | 128 MiB | 0.65 GiB | no: config length |
+
+The caches are replicated, not sharded, under tensor parallelism: every rank holds the full set. That is all of
+LFM3's TP=2 weight bytes coming to 1.20x its TP=1 figure in `bench/` (2026-12-09), where every EXL3 tensor shards
+to exactly half; unchanged upstream through main of that date.
 
 HY4 Flash under auto keeps 204 slots a layer where a fixed 32K keeps 232; that is this cache. Positions past
 `max_model_len` never occur, so a plain-RoPE cache capped at an explicit `max_model_len` serves identical values. That
