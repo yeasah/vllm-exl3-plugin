@@ -9,6 +9,7 @@ the config module off the hot path on repeat calls.
 
 from __future__ import annotations
 
+import sys
 from functools import wraps
 
 _REGISTERED = False
@@ -75,6 +76,7 @@ def register() -> None:
     _patch_offload_summary()
     _patch_offload_defaults()
     _patch_kernel_overlap()
+    _patch_aux_stream()
     _patch_allocator_check()
     _patch_mm_encoder_dp_default()
     _REGISTERED = True
@@ -253,6 +255,46 @@ def _patch_kernel_overlap() -> None:
 
     SharedExperts._determine_shared_experts_order = _determine_shared_experts_order
     SharedExperts._exl3_overlap_patched = True
+
+
+def _patch_aux_stream() -> None:
+    """Under an EXL3 model, vLLM's `aux_stream()` returns None -- no side stream -- so no model code overlaps.
+
+    `_patch_kernel_overlap` covers vLLM's generic shared-expert runner, but model files keep their own side
+    streams too, all from this one helper: Qwen4Exp's shared expert at TP=1 (`Qwen4ExpSparseMoeBlock`, which
+    tripped `ops._one_stream` on Qwen4-35B-A3B), Kimi-K3's down projection, Muse Spark, Inkling's sink stream,
+    Mistral's indexer, and more as models land. None is the helper's declared "no aux stream" (what it returns
+    off CUDA), which those models handle by running inline; a fixed stream would not do, since models bind it at
+    construction and vLLM captures graphs on another stream (handing back the stream current at construction
+    put Qwen4's shared expert on a side stream again in capture warmup). A call site that cannot take None fails
+    loudly at startup rather than deadlocking. Decided once, at the first call made under a vLLM config (model construction); a call
+    before any is current gets vLLM's own stream and decides nothing. Models bind the helper by name at import,
+    so modules already loaded are rebound too.
+    """
+    from vllm.utils import torch_utils
+
+    original = torch_utils.aux_stream
+    if getattr(original, "_exl3_patched", False):
+        return
+    decided: list[bool] = []
+
+    @wraps(original)
+    def aux_stream():
+        if not decided:
+            from vllm.config import get_current_vllm_config_or_none
+
+            config = get_current_vllm_config_or_none()
+            if config is None:
+                return original()
+            quant = config.quant_config
+            decided.append(quant is not None and quant.get_name() == "exl3")
+        return None if decided[0] else original()
+
+    aux_stream._exl3_patched = True
+    torch_utils.aux_stream = aux_stream
+    for module in list(sys.modules.values()):
+        if getattr(module, "aux_stream", None) is original:
+            module.aux_stream = aux_stream
 
 
 def _serving_exl3() -> bool:
