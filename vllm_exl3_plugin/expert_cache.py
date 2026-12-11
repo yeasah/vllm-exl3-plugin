@@ -700,16 +700,32 @@ class ExclusiveCache(ExpertCache):
         else:
             raise RuntimeError("expert cache: in-flight moves did not drain before growing the slots")
         added, moves = 0, []
+        takes = []
         for l, layer in enumerate(self.layers):
             candidates = [int(e) for e in numpy.flatnonzero((self.row_of[l] >= 0) & (self.slot_of[l] < 0))
                           if not self.busy[l, e]]
-            take = candidates[:n]
+            takes.append(candidates[:n])
+        # One allocation for the round, carved into every layer's chunks. Allocated per layer and label they were
+        # hundreds of tensors of a few MiB, which the caching allocator splits out of larger segments; with expandable
+        # segments off (any TP > 1) the remainders stayed reserved beside live slots and could not be returned:
+        # Qwen3.6-35B-A3B 6.00bpw at TP=2, 0.973, five rounds, 1.16 GiB reserved but unallocated at the 13.08 GiB cap
+        # torch is held to, and the next 14 MiB failed (2026-12-10)
+        shapes = [[((len(take), *layer.exl3_host_blocks[label].host.shape[1:]), layer.exl3_host_blocks[label].host.dtype)
+                   for label in _LABELS] if take else [] for layer, take in zip(self.layers, takes)]
+        align = 256
+        sizes = [[math.prod(s) * d.itemsize for s, d in row] for row in shapes]
+        total = sum(-(-b // align) * align for row in sizes for b in row)
+        buf = torch.empty(total, dtype=torch.uint8, device=self.device) if total else None
+        offset = 0
+        for l, layer in enumerate(self.layers):
+            take = takes[l]
             if not take:
                 continue
-            chunk = [torch.empty((len(take), *layer.exl3_host_blocks[label].host.shape[1:]),
-                                 dtype=layer.exl3_host_blocks[label].host.dtype, device=self.device)
-                     for label in _LABELS]
-            added += sum(t.numel() * t.element_size() for t in chunk)
+            chunk = []
+            for (shape, dtype), nbytes in zip(shapes[l], sizes[l]):
+                chunk.append(buf[offset : offset + nbytes].view(dtype).view(shape))
+                offset += -(-nbytes // align) * align
+            added += sum(sizes[l])
             first = len(self.views[l])
             self.views[l] += [tuple(chunk[j][k] for j in range(3)) for k in range(len(take))]
             self.owner[l] = numpy.concatenate([self.owner[l], numpy.full(len(take), -1, dtype=numpy.int64)])
