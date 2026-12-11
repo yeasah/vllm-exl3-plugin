@@ -1449,6 +1449,18 @@ def grow_late(worker, extensible: bool) -> None:
                 keep = free - max(within, 0)
                 how = (f"the requested {requested / (1 << 30):.2f} GiB (gpu_memory_utilization) bounds them, less "
                        f"the {max(peak, growth) / (1 << 30):.2f} GiB transient")
+        # The slots are torch allocations, so torch's cap bounds them too: what it leaves above what torch holds now,
+        # less the transient it must still fit. Under a budget below the device the fork caps torch at the budget
+        # (charging the CUDA context and the non-torch reserve, which the snapshot-relative bound above does not), and
+        # slots sized from free memory alone overran it: Laguna-S-2.1 3.00bpw at 0.973, TP=2, asked for 66 MiB more
+        # at a 12.65 GiB cap and failed to start (2026-12-10)
+        limit = getattr(kv, "torch_memory_limit", None)
+        if limit is not None:
+            in_torch = int(limit) - torch.cuda.memory_reserved(cache.device) - max(peak, growth)
+            if in_torch < free - keep:
+                keep = free - max(in_torch, 0)
+                how = (f"torch's {limit / (1 << 30):.2f} GiB cap bounds them, less the "
+                       f"{max(peak, growth) / (1 << 30):.2f} GiB transient")
     else:
         util = cpu_offload.gpu_utilization(worker.cache_config)
         keep = int(total * (1 - util)) + _LATE["peak"]
