@@ -63,9 +63,12 @@ under breakable capture"); with that fixed, vLLM's breakable default stands.
   measurement plus the non-torch share (`6b2557b4`). Qwen3.6-35B-A3B at 256K on 16 GiB: 3.69 GiB kept became 2.48.
   The measurements are in [memory-accounting.md](memory-accounting.md), "The extensible KV cache's margin".
 - Expandable segments on by default where torch carries the PyTorch #196258 fix (the stamp `tools/torch-c10cuda-fix.sh`
-  leaves), there is no tensor parallelism (`f6f5443b`), and the host is not WSL (WDDM fails their mapping with
-  "device not ready" on some models: gemma-4-12B on a 3060 never loaded); an explicit setting stands. TP stays off because custom
-  all-reduce cannot IPC-export expandable segments ([tensor-parallel.md](tensor-parallel.md)). Qwen3.6 at 256K then keeps 1.51 GiB.
+  leaves), there is no tensor parallelism or the GPUs have no peer access (`f6f5443b`, `05344f95f`), and the host is not WSL
+  (WDDM fails their mapping with "device not ready" on some models: gemma-4-12B on a 3060 never loaded); an explicit setting
+  stands. Under TP with peer access they stay off because custom all-reduce cannot IPC-export expandable segments
+  ([tensor-parallel.md](tensor-parallel.md)); without it (most consumer cards, where custom all-reduce is disabled anyway)
+  they go on: Qwen3.6-35B-A3B 6.00bpw at TP=2 on 2x 5060 Ti, reservation growth 0.30 -> 0.16 GiB a rank. Qwen3.6 at 256K
+  (TP=1) then keeps 1.51 GiB.
 
 Not carried: backend workspace declarations (`82853c68e`, `abab1caed`). With the extensible KV cache on, the v0.34
 default, the workspace is measured; they would matter only with it off, where the 27B TurboQuant config sizes 0.13 GiB
