@@ -27,6 +27,7 @@ import os
 
 import torch
 
+from .format import NGRAM_FILE  # shared with the loader and tools/_checkpoint
 from .log import init_logger
 
 logger = init_logger(__name__)
@@ -225,7 +226,6 @@ def patch_qwen4_exp() -> None:
     _patch_model_state(nvidia, Table)
 
 
-NGRAM_FILE = "ngram_embedding.safetensors"
 
 
 def ngram_source(model: str, revision: str | None) -> str:

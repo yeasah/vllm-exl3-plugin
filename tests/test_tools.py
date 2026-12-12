@@ -64,6 +64,30 @@ class CheckpointTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     _checkpoint.resolve(cache, "4.00bpw")
 
+    def test_local_tensors_counts_the_model_and_its_ngram_tables_only(self):
+        # turboderp ships a calibration trace (cal_trace.safetensors) and alternative MTP heads beside the weights
+        for indexed in (False, True):
+            with self.subTest(indexed=indexed), tempfile.TemporaryDirectory() as d:
+                write_safetensors(os.path.join(d, "model.safetensors"), {"a.weight": ([4, 8], "BF16")})
+                write_safetensors(os.path.join(d, "ngram_embedding.safetensors"), {"t.shard_0.trellis": ([2, 9], "I16")})
+                write_safetensors(os.path.join(d, "cal_trace.safetensors"), {"input_ids": ([250, 2048], "I64")})
+                write_safetensors(os.path.join(d, "mtp3.safetensors"), {"mtp.fc.weight": ([4, 4], "BF16")})
+                if indexed:
+                    with open(os.path.join(d, "model.safetensors.index.json"), "w") as f:
+                        json.dump({"weight_map": {"a.weight": "model.safetensors"}}, f)
+                self.assertEqual(sorted(_checkpoint.local_tensors(d)), ["a.weight", "t.shard_0.trellis"])
+
+    def test_checkpoint_files(self):
+        names = ["cal_trace.safetensors", "model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors",
+                 "mtp2.safetensors", "ngram_embedding.safetensors"]
+        self.assertEqual(format.checkpoint_files(names),
+                         ["model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors",
+                          "ngram_embedding.safetensors"])
+        self.assertEqual(format.checkpoint_files(names, indexed={"model-00001-of-00002.safetensors"}),
+                         ["model-00001-of-00002.safetensors", "ngram_embedding.safetensors"])
+        # nothing named like weights and no index: keep what is there rather than guess
+        self.assertEqual(format.checkpoint_files(["weights.safetensors"]), ["weights.safetensors"])
+
     def test_local_tensors_reads_shapes_and_bytes(self):
         with tempfile.TemporaryDirectory() as d:
             write_safetensors(os.path.join(d, "model.safetensors"),

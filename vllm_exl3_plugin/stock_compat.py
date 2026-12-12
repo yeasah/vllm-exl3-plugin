@@ -75,10 +75,6 @@ def apply() -> None:
         hy4_engram.patch(hy4_engram_module)
 
 
-#: What an EXL3 checkpoint's weights are called when it has no index: one file, or numbered shards
-_EXL3_WEIGHT_FILE = __import__("re").compile(r"model(-\d+-of-\d+)?\.safetensors")
-
-
 def _exl3_sidecar_safetensors(DefaultModelLoader) -> None:
     """An EXL3 checkpoint without an index loads only its model shards, not exllamav3's other safetensors files.
 
@@ -109,7 +105,9 @@ def _exl3_sidecar_safetensors(DefaultModelLoader) -> None:
             return hf_folder, files, use_safetensors, index_file
         if quant.get("quant_method") != "exl3":
             return hf_folder, files, use_safetensors, index_file
-        weights = [f for f in files if _EXL3_WEIGHT_FILE.fullmatch(os.path.basename(f))]
+        from .format import WEIGHT_FILE
+
+        weights = [f for f in files if WEIGHT_FILE.fullmatch(os.path.basename(f))]
         return hf_folder, weights or files, use_safetensors, index_file
 
     _prepare_weights._exl3_patched = True

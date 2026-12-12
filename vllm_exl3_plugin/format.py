@@ -26,6 +26,7 @@ K is recoverable from the trellis shape alone.
 from __future__ import annotations
 
 import math
+import re
 
 # Weights are trellis-coded in 16x16 tiles; the trellis tensor is tile-granular
 # on both dimensions.
@@ -455,3 +456,26 @@ def quantized_module_keys(tensor_names) -> set[str]:
             if name.endswith(suffix) and not name.endswith(EMBED_TRELLIS_SUFFIX):
                 keys.add(name[: -len(suffix)])
     return keys
+
+
+#: An EXL3 checkpoint's weight files when it has no index: one file, or numbered shards
+WEIGHT_FILE = re.compile(r"model(-\d+-of-\d+)?\.safetensors")
+
+#: exllamav3's n-gram tables (Qwen4Exp PLE, HY4 Flash Engram): beside the shards, never indexed, read by the plugin
+NGRAM_FILE = "ngram_embedding.safetensors"
+
+
+def checkpoint_files(names, indexed=None) -> list[str]:
+    """Which of a checkpoint directory's safetensors files belong to the model, by file name.
+
+    The weights are the files the index lists (`indexed`) or, with no index, the files named like weights; if none
+    are, every file is kept rather than guess. The n-gram tables are the model's too, though no index lists them.
+    Everything else exllamav3 or a publisher ships beside them -- the calibration trace (`cal_trace.safetensors`),
+    alternative MTP heads (`mtpN.safetensors`) -- is not.
+    """
+    names = list(names)
+    if indexed is not None:
+        weights = [n for n in names if n in set(indexed)]
+    else:
+        weights = [n for n in names if WEIGHT_FILE.fullmatch(n)] or [n for n in names if n != NGRAM_FILE]
+    return weights + [n for n in names if n == NGRAM_FILE and n not in weights]

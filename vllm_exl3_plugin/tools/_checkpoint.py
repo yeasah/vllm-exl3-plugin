@@ -69,9 +69,19 @@ def resolve(target: str, revision: str | None = None) -> str:
 
 
 def local_tensors(d: str) -> dict[str, tuple[list[int], str, int]]:
-    """Every stored tensor in directory `d` as name -> (shape, dtype, bytes), from the headers alone."""
+    """Every tensor of the model in directory `d` as name -> (shape, dtype, bytes), from the headers alone: its
+    weights and its n-gram tables, not other safetensors files beside them (`format.checkpoint_files`)."""
+    from ..format import checkpoint_files
+
+    names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(d, "*.safetensors")))
+    indexed = None
+    try:
+        with open(os.path.join(d, "model.safetensors.index.json")) as f:
+            indexed = set(json.load(f)["weight_map"].values())
+    except (OSError, ValueError, KeyError):
+        pass
     out = {}
-    for path in sorted(glob.glob(os.path.join(d, "*.safetensors"))):
+    for path in (os.path.join(d, n) for n in checkpoint_files(names, indexed)):
         with open(path, "rb") as f:
             n = int.from_bytes(f.read(8), "little")
             header = json.loads(f.read(n))
@@ -90,9 +100,19 @@ def remote_tensors(repo: str, revision: str | None = None) -> dict[str, tuple[li
     """
     from huggingface_hub import HfApi
 
-    meta = HfApi().get_safetensors_metadata(repo, revision=revision)
+    from ..format import NGRAM_FILE
+
+    api = HfApi()
+    meta = api.get_safetensors_metadata(repo, revision=revision)
+    files = list(meta.files_metadata.values())
+    # The Hub reads the index (or model.safetensors) only; the n-gram tables are the model's too
+    try:
+        if NGRAM_FILE in api.list_repo_files(repo, revision=revision):
+            files.append(api.parse_safetensors_file_metadata(repo, NGRAM_FILE, revision=revision))
+    except Exception:  # noqa: BLE001 - sizing without them beats failing the survey
+        pass
     out = {}
-    for f in meta.files_metadata.values():
+    for f in files:
         for name, t in f.tensors.items():
             n = 1
             for s in t.shape:
