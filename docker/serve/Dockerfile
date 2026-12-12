@@ -4,8 +4,9 @@ ARG BASEOS=ubuntu24.04
 FROM "nvidia/cuda:${CUDAVERS}-cudnn-devel-${BASEOS}" AS build
 
 ARG BRANCH=dev
-ARG VLLM_WHEEL=https://files.pythonhosted.org/packages/0b/2c/55f3b76ceadbfc6d515f16b1c17e2e69136c8e54d47be2a94b9f7326f9bb/vllm-0.34.0-cp38-abi3-manylinux_2_28_x86_64.whl
-ARG VLLM_BASE_TAG=v0.34.0
+
+ARG VLLM_WHEEL=https://files.pythonhosted.org/packages/09/35/f754c01813b2828ac02a9d424b1dda5b237ad4eca98081acb331371ead66/vllm-0.35.0-cp38-abi3-manylinux_2_28_x86_64.whl
+ARG VLLM_BASE_TAG=v0.35.0
 
 # install needed things
 RUN apt-get update --yes && \
