@@ -26,6 +26,9 @@ def apply() -> None:
     from vllm.config import ModelConfig
 
     _qwen4_tokenizer_mode(ModelConfig)
+    from vllm.model_executor.model_loader.default_loader import DefaultModelLoader
+
+    _exl3_sidecar_safetensors(DefaultModelLoader)
     _fused_shard_loading(MergedColumnParallelLinear, QKVParallelLinear)
     _replicated_linear_loading(ReplicatedLinear)
     try:
@@ -70,6 +73,47 @@ def apply() -> None:
         from . import hy4_engram
 
         hy4_engram.patch(hy4_engram_module)
+
+
+#: What an EXL3 checkpoint's weights are called when it has no index: one file, or numbered shards
+_EXL3_WEIGHT_FILE = __import__("re").compile(r"model(-\d+-of-\d+)?\.safetensors")
+
+
+def _exl3_sidecar_safetensors(DefaultModelLoader) -> None:
+    """An EXL3 checkpoint without an index loads only its model shards, not exllamav3's other safetensors files.
+
+    exllamav3 publishes files beside the weights that are safetensors but not weights: the calibration trace
+    (`cal_trace.safetensors`, the 250 x 2048 token ids it quantized with), the n-gram tables
+    (`ngram_embedding.safetensors`, which the plugin reads itself) and alternative MTP heads (`mtpN.safetensors`).
+    vLLM keeps only the files an index lists, so with an index they are ignored; a quant small enough to be one
+    `model.safetensors` has none, and vLLM then loads every `*.safetensors`: turboderp's Qwen3.8-27B SCP_2.20bpw
+    failed with "no module or parameter named 'input_ids'". Here, for such a checkpoint, only `model.safetensors`
+    and `model-NNNNN-of-NNNNN.safetensors` are weights; if that would leave none, vLLM's list stands.
+    """
+    original = DefaultModelLoader._prepare_weights
+    if getattr(original, "_exl3_patched", False):
+        return
+
+    @functools.wraps(original)
+    def _prepare_weights(self, *args, **kwargs):
+        import json
+        import os
+
+        hf_folder, files, use_safetensors, index_file = original(self, *args, **kwargs)
+        if not use_safetensors or os.path.isfile(os.path.join(hf_folder, index_file)):
+            return hf_folder, files, use_safetensors, index_file
+        try:
+            with open(os.path.join(hf_folder, "config.json")) as f:
+                quant = json.load(f).get("quantization_config") or {}
+        except (OSError, ValueError):
+            return hf_folder, files, use_safetensors, index_file
+        if quant.get("quant_method") != "exl3":
+            return hf_folder, files, use_safetensors, index_file
+        weights = [f for f in files if _EXL3_WEIGHT_FILE.fullmatch(os.path.basename(f))]
+        return hf_folder, weights or files, use_safetensors, index_file
+
+    _prepare_weights._exl3_patched = True
+    DefaultModelLoader._prepare_weights = _prepare_weights
 
 
 def _qwen4_tokenizer_mode(ModelConfig) -> None:

@@ -243,3 +243,42 @@ def test_spark_exl3_names_map_split_qkv_onto_the_fused_projection():
     assert _map(m, "model.layers.3.mlp.gate_proj.trellis")[1] == 0
     plain = Spark(vllm_config=types.SimpleNamespace(quant_config=None))
     assert plain.hf_to_vllm_mapper is Spark.hf_to_vllm_mapper
+
+
+def _loader_over(folder, files):
+    """A stand-in for DefaultModelLoader whose _prepare_weights returns `files` (vLLM's glob) from `folder`."""
+    class Loader:
+        def _prepare_weights(self, *args, **kwargs):
+            return str(folder), [str(folder / f) for f in files], True, "model.safetensors.index.json"
+    stock_compat._exl3_sidecar_safetensors(Loader)
+    return Loader()
+
+
+def _checkpoint(folder, quant_method, index):
+    import json
+
+    (folder / "config.json").write_text(json.dumps({"quantization_config": {"quant_method": quant_method}}))
+    if index:
+        (folder / "model.safetensors.index.json").write_text("{}")
+
+
+def test_an_index_less_exl3_checkpoint_loads_only_its_model_shards(tmp_path):
+    # turboderp's Qwen3.8-27B SCP_2.20bpw: one model.safetensors and the calibration trace, no index; vLLM loaded both
+    _checkpoint(tmp_path, "exl3", index=False)
+    files = ["model.safetensors", "cal_trace.safetensors", "ngram_embedding.safetensors", "mtp3.safetensors"]
+    _, got, _, _ = _loader_over(tmp_path, files)._prepare_weights()
+    assert [p.rsplit("/", 1)[1] for p in got] == ["model.safetensors"]
+    shards = ["model-00001-of-00002.safetensors", "model-00002-of-00002.safetensors", "cal_trace.safetensors"]
+    _, got, _, _ = _loader_over(tmp_path, shards)._prepare_weights()
+    assert [p.rsplit("/", 1)[1] for p in got] == shards[:2]
+
+
+@pytest.mark.parametrize("quant_method,index,files", [
+    ("exl3", True, ["model.safetensors", "cal_trace.safetensors"]),   # an index decides, as vLLM already makes it
+    ("fp8", False, ["model.safetensors", "cal_trace.safetensors"]),   # not EXL3: untouched
+    ("exl3", False, ["weights.safetensors"]),                         # nothing named like shards: vLLM's list stands
+])
+def test_the_sidecar_filter_leaves_everything_else_alone(tmp_path, quant_method, index, files):
+    _checkpoint(tmp_path, quant_method, index)
+    _, got, _, _ = _loader_over(tmp_path, files)._prepare_weights()
+    assert [p.rsplit("/", 1)[1] for p in got] == files
