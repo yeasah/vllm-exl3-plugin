@@ -125,7 +125,8 @@ def preflight(shapes: dict[str, list[int]], degrees=DEFAULT_DEGREES, config: dic
     Each shape row has `module` (layer and expert indices collapsed to N), `count`, `in`, `out`
     and `axis`: "col" or "row" with `size` (the width split, vLLM's where it sizes the layer),
     `stored` (the stored width) and `verdicts` ({tp: "ok" | "uneven" | "uneven?" | "no"}, where
-    "uneven?" waits on the activation), "fused" for a fused-output-shard tensor, or "unclassified"
+    "uneven?" waits on the activation), "fused" for a fused-output-shard tensor, "replicated" for a
+    vision tower's (`format.VISION_TOWER`), or "unclassified"
     for one this tool does not know how vLLM splits. `tables` lists trellis-coded embedding tables,
     which are looked up by row and not judged. Each degree has `usable`, `blocked` (tensors
     that cannot split), `uneven` (tensors dealt out unevenly), `busiest` (the busiest rank's width
@@ -160,6 +161,10 @@ def preflight(shapes: dict[str, list[int]], degrees=DEFAULT_DEGREES, config: dic
         if FUSED_MULTI_SHARD.search(generic):
             row["axis"] = "fused"
             fused += count
+            continue
+        if format.VISION_TOWER.search(generic):
+            # The plugin replicates a vision tower on every rank (`plugin._wants_encoder_dp`), so it never splits
+            row["axis"] = "replicated"
             continue
         if COLUMN.search(generic):
             row["axis"], row["stored"] = "col", out_f
@@ -223,6 +228,8 @@ def report(target: str, where: str, result: dict) -> None:
         if row["axis"] == "fused":
             print(f"  fus {generic:<52} {row['out']:>6}  fused output shards, "
                   "TP path verified on one checkpoint only")
+        elif row["axis"] == "replicated":
+            print(f"  rep {generic:<52} {row['out']:>6}  vision tower, replicated on every rank: not split")
         elif row["axis"] == "unclassified":
             print(f"  ?   {generic}  in={row['in']} out={row['out']}  UNCLASSIFIED")
         else:

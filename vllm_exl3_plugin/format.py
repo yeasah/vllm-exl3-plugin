@@ -464,6 +464,13 @@ WEIGHT_FILE = re.compile(r"model(-\d+-of-\d+)?\.safetensors")
 #: exllamav3's n-gram tables (Qwen4Exp PLE, HY4 Flash Engram): beside the shards, never indexed, read by the plugin
 NGRAM_FILE = "ngram_embedding.safetensors"
 
+#: A vision tower's tensors, by the prefixes checkpoints use for it: `model.visual.` (Qwen, Inkling), `vit.` (HY4
+#: Flash), `model.vision_tower.` and `model.vision_embedder.` (gemma-4, Muse Glimmer)
+VISION_TOWER = re.compile(r"(^|\.)(visual|vit|vision_tower|vision_embedder)\.")
+
+#: A drafter's tensors: an MTP head (`mtp.`) or HY4 Flash's DFly speculator (`model.dfly_layers.`)
+DRAFTER = re.compile(r"^mtp\.|(^|\.)dfly_layers\.")
+
 
 def checkpoint_files(names, indexed=None) -> list[str]:
     """Which of a checkpoint directory's safetensors files belong to the model, by file name.

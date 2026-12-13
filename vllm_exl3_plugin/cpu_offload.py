@@ -654,7 +654,7 @@ def _checkpoint_census(model: str, revision: str | None, download_dir: str | Non
                 if key == "__metadata__":
                     continue
                 a, b = info["data_offsets"]
-                part = ("mtp" if key.startswith("mtp.") else "visual" if ".visual." in key or key.startswith("visual.")
+                part = ("mtp" if format.DRAFTER.search(key) else "visual" if format.VISION_TOWER.search(key)
                         else "experts" if _ROUTED.search(key) else "embed" if "embed_tokens" in key else "other")
                 parts[part] += b - a
         return dict(parts)
@@ -721,7 +721,8 @@ def _vram_for_experts(loader) -> int | None:
     if config.speculative_config is not None:
         other += census.get("mtp", 0)   # the drafter stays resident (`drafting`)
     mm = getattr(config.model_config, "multimodal_config", None)
-    if mm is not None and not getattr(mm, "language_model_only", False) and "visual" not in params:
+    tower_selected = any(format.VISION_TOWER.search(f"{p}.") for p in params)
+    if mm is not None and not getattr(mm, "language_model_only", False) and not tower_selected:
         other += census.get("visual", 0)
     total = torch.cuda.mem_get_info()[1]
     return max(_usable_vram() - other // tp - max(_VRAM_ALLOWANCE, total // 10) - _moe_activation_bytes(config), 0)

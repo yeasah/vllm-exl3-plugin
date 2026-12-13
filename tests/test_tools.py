@@ -191,6 +191,14 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(r["fused"], 1)
 
 
+    def test_vision_towers_are_replicated_not_judged(self):
+        # HY4 Flash: `vit.` attention 1152 wide, 576 a rank at TP=2; the same width in the decoder still blocks
+        r = tp_preflight.preflight(self.shapes(**{"vit.layers.0.self_attn.q_proj": (1152, 1152)}), (2,))
+        self.assertEqual(r["shapes"][0]["axis"], "replicated")
+        self.assertTrue(r["degrees"][2]["usable"])
+        self.assertEqual(self.verdict("model.layers.0.self_attn.q_proj", 1152, 2, row=False)[0], "no")
+
+
 class MemprofTest(unittest.TestCase):
     def test_peak_composition_on_the_chosen_device(self):
         frames = [{"filename": "??", "line": 0, "name": "gather"},
