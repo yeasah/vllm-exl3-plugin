@@ -697,9 +697,10 @@ def _vram_for_experts(loader) -> int | None:
     if config.speculative_config is not None:
         other += census.get(parts.Part.DRAFTER, 0)   # the drafter stays resident (`drafting`)
     mm = getattr(config.model_config, "multimodal_config", None)
-    tower_selected = any(parts.part_of(f"{p}.") is parts.Part.VISION for p in params)
-    if mm is not None and not getattr(mm, "language_model_only", False) and not tower_selected:
-        other += census.get(parts.Part.VISION, 0)
+    if mm is not None and not getattr(mm, "language_model_only", False):
+        for tower in (parts.Part.VISION, parts.Part.AUDIO):
+            if not any(parts.part_of(f"{p}.") is tower for p in params):
+                other += census.get(tower, 0)
     total = torch.cuda.mem_get_info()[1]
     return max(_usable_vram() - other // tp - max(_VRAM_ALLOWANCE, total // 10) - _moe_activation_bytes(config), 0)
 

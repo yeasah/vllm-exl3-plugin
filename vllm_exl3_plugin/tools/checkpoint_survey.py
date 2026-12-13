@@ -28,11 +28,11 @@ import argparse
 import json
 import sys
 
-from vllm_exl3_plugin import format
+from vllm_exl3_plugin import format, parts
 from vllm_exl3_plugin.tools import _checkpoint
 
 #: Stored for a model this plugin serves text-only; real bytes that never reach VRAM.
-NEVER_LOADED = ("vision", "visual", "mm_projector", "multi_modal", "audio_tower", "mtp")
+NEVER_LOADED = frozenset({parts.Part.VISION, parts.Part.AUDIO, parts.Part.DRAFTER})
 
 #: Below this, an unrecognized tensor is a curiosity rather than a workload: state-space
 #: layers carry a handful of per-head scalars that no quantization format touches. Above
@@ -86,7 +86,7 @@ def survey(tensors: dict) -> dict:
         buckets[b]["modules"].append(key)
 
     for key, m in modules.items():
-        if any(k in key for k in NEVER_LOADED):
+        if parts.part_of(key) in NEVER_LOADED:
             put("never_loaded", key, m["bytes"])
         elif "trellis" in m["suffixes"]:
             put("exl3", key, m["bytes"])

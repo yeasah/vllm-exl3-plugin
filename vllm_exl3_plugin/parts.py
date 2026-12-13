@@ -17,6 +17,7 @@ Parts, and where the plugin keeps them when serving:
 - DRAFTER: an MTP head or HY4 Flash's DFly speculator, its experts included. Loaded only when
   speculative decoding uses it.
 - VISION: a vision tower and its projector. Not loaded with `language_model_only`.
+- AUDIO: an audio tower and its projector, likewise.
 - ENGRAM: n-gram embedding tables (Qwen4Exp PLE, HY4 Flash Engram). Host memory, never VRAM. The
   projections and norms around them are OTHER.
 - EMBED: the token embedding. Host memory under the plugin (blockq or trellis).
@@ -50,6 +51,7 @@ class Part(str, enum.Enum):
     EXPERTS = "experts"
     DRAFTER = "drafter"
     VISION = "vision"
+    AUDIO = "audio"
     ENGRAM = "engram"
     EMBED = "embed"
     HEAD = "head"
@@ -59,20 +61,24 @@ class Part(str, enum.Enum):
 #: In precedence order. The prefixes are those seen in published checkpoints:
 _RULES = (
     # `mtp.` (Qwen), `model.dfly_layers.` (HY4 Flash)
-    (Part.DRAFTER, re.compile(r"^mtp\.|(^|\.)dfly_layers\.")),
-    # `model.visual.` (Qwen, Inkling), `vit.` (HY4 Flash), `model.vision_tower.` and `model.embed_vision.`
-    # (gemma-4), `model.vision_embedder.` (gemma-4 EXL3), `model.vision_adapter.` and
-    # `model.vision_projection.` (Muse Glimmer)
+    (Part.DRAFTER, re.compile(r"^mtp(\.|$)|(^|\.)dfly_layers(\.|$)")),
+    # `model.visual.` (Qwen, Inkling), `vit.` (HY4 Flash), `vision_tower.`, `vision_model.`, `vision_encoder.` and
+    # the rest of vLLM's `vision*` prefixes, `vit_merger.`, `multi_modal_projector.` (LLaVA lineage),
+    # `embed_vision.` (gemma-4); not CogVLM's `vision_expert_*`, decoder weights that run for image tokens
     (Part.VISION, re.compile(
-        r"(^|\.)(visual|vit|vision_tower|vision_embedder|vision_adapter|vision_projection|embed_vision)\.")),
+        r"(^|\.)(visual|vit|vit_\w+|vision(?!_expert)\w*|embed_vision|multi_modal_projector|mm_projector)(\.|$)")),
+    # `audio_tower.`, `audio_encoder.`, `audio_projector.` and vLLM's other `audio*` prefixes, `embed_audio.`
+    # (gemma-4), `whisper_encoder.`, `speech_embeddings.`, `linear_proj_audio.`
+    (Part.AUDIO, re.compile(
+        r"(^|\.)(audio\w*|embed_audio|whisper_encoder|speech_embeddings|linear_proj_audio)(\.|$)")),
     # `ple.ple_embedding.` (Qwen4Exp, Qwen3.8-Flash-Next), `engram_layer.multi_head_embedding.` (HY4 Flash)
     (Part.ENGRAM, re.compile(r"\.(ple_embedding|multi_head_embedding)\.")),
     # per expert, or fused (`gate_up_proj`, `down_proj`; Inkling's `w1_weight`); `shared_expert(s).` has no dot
     # before `experts`
-    (Part.EXPERTS, re.compile(r"\.experts\.(\d+\.|gate_up_proj|gate_proj|up_proj|down_proj|w\d)")),
-    (Part.HEAD, re.compile(r"(^|\.)lm_head\.")),
+    (Part.EXPERTS, re.compile(r"\.experts\.(\d+(\.|$)|gate_up_proj|gate_proj|up_proj|down_proj|w\d)")),
+    (Part.HEAD, re.compile(r"(^|\.)lm_head(\.|$)")),
     # `embed_tokens.`, and `model.embedding.` (Spark-X2.6)
-    (Part.EMBED, re.compile(r"(^|\.)(embed_tokens|embedding)\.")),
+    (Part.EMBED, re.compile(r"(^|\.)(embed_tokens|embedding)(\.|$)")),
 )
 
 #: EXL3 tensors that are part of a quantized module but not its weights

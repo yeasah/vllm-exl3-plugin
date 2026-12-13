@@ -27,6 +27,14 @@ P = Part
     ("model.embed_vision.embedding_projection.weight", P.VISION),
     ("model.vision_projection.trellis", P.VISION),
     ("model.layers.0.mlp.vitals.weight", P.OTHER),
+    ("model.multi_modal_projector.linear_1.weight", P.VISION),
+    ("vision_model.encoder.layers.0.self_attn.q_proj.weight", P.VISION),
+    ("model.layers.0.mlp.vision_expert_query_key_value.weight", P.OTHER),          # CogVLM: decoder weights
+    # audio
+    ("model.audio_tower.layers.0.self_attn.q_proj.weight", P.AUDIO),
+    ("model.embed_audio.embedding_projection.weight", P.AUDIO),
+    ("model.embed_tokens_extend.audio_embed.audio_projection.speech.0.weight", P.AUDIO),
+    ("whisper_encoder.layers.0.fc1.weight", P.AUDIO),
     # n-gram tables, not the projections around them
     ("model.layers.1.engram_layer.multi_head_embedding.embedding.trellis", P.ENGRAM),
     ("model.layers.1.engram_layer.multi_head_embedding.embedding.weight", P.ENGRAM),
@@ -40,13 +48,17 @@ P = Part
     ("lm_head.trellis", P.HEAD),
     ("lm_head.weight", P.HEAD),
     ("model.layers.0.self_attn.o_proj.trellis", P.OTHER),
+    # module keys, without a tensor suffix
+    ("lm_head", P.HEAD),
+    ("model.vision_projection", P.VISION),
+    ("mtp", P.DRAFTER),
 ])
 def test_part_of(name, part):
     assert part_of(name) is part
 
 
 def test_part_values_are_the_contract():
-    assert {p.value for p in Part} == {"experts", "drafter", "vision", "engram", "embed", "head", "other"}
+    assert {p.value for p in Part} == {"experts", "drafter", "vision", "audio", "engram", "embed", "head", "other"}
 
 
 def test_params_count_weights_not_stored_elements():
