@@ -47,7 +47,7 @@ import json
 import re
 import sys
 
-from vllm_exl3_plugin import format
+from vllm_exl3_plugin import format, parts
 from vllm_exl3_plugin.tools import _checkpoint
 
 #: How each quantized module is split. Column = output dimension (the tensor's
@@ -126,7 +126,7 @@ def preflight(shapes: dict[str, list[int]], degrees=DEFAULT_DEGREES, config: dic
     and `axis`: "col" or "row" with `size` (the width split, vLLM's where it sizes the layer),
     `stored` (the stored width) and `verdicts` ({tp: "ok" | "uneven" | "uneven?" | "no"}, where
     "uneven?" waits on the activation), "fused" for a fused-output-shard tensor, "replicated" for a
-    vision tower's (`format.VISION_TOWER`), or "unclassified"
+    vision tower's (`parts.Part.VISION`), or "unclassified"
     for one this tool does not know how vLLM splits. `tables` lists trellis-coded embedding tables,
     which are looked up by row and not judged. Each degree has `usable`, `blocked` (tensors
     that cannot split), `uneven` (tensors dealt out unevenly), `busiest` (the busiest rank's width
@@ -162,7 +162,7 @@ def preflight(shapes: dict[str, list[int]], degrees=DEFAULT_DEGREES, config: dic
             row["axis"] = "fused"
             fused += count
             continue
-        if format.VISION_TOWER.search(generic):
+        if parts.part_of(generic, config) is parts.Part.VISION:
             # The plugin replicates a vision tower on every rank (`plugin._wants_encoder_dp`), so it never splits
             row["axis"] = "replicated"
             continue

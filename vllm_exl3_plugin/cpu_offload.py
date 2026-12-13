@@ -59,7 +59,7 @@ import torch
 from vllm.model_executor.offloader import get_offloader
 from vllm.utils.torch_utils import get_accelerator_view_from_cpu_tensor
 
-from . import format
+from . import format, parts
 from .log import init_logger
 
 logger = init_logger(__name__)
@@ -501,10 +501,10 @@ def spill_expected(config) -> bool:
             return False
         mc = config.model_config
         census = _checkpoint_census(mc.model, mc.revision, getattr(config.load_config, "download_dir", None))
-        if not census or not census.get("experts"):
+        if not census or not census.get(parts.Part.EXPERTS):
             return False
         ranks = max(config.parallel_config.tensor_parallel_size, 1)
-        want = census["experts"] / ranks
+        want = census[parts.Part.EXPERTS] / ranks
         free = (_mem_available() - _host_margin(config)) / ranks
         room = min(free, uva.cpu_offload_gb * (1 << 30))
         return want > 0.8 * room
@@ -615,9 +615,6 @@ def _host_margin(config=None) -> int:
 _SPARE_ROWS = int(os.environ.get("EXL3_CACHE_SPARE_ROWS", "16"))
 
 
-_ROUTED = re.compile(r"\.experts\.\d+\.")
-
-
 def _checkpoint_root(model: str, revision: str | None, download_dir: str | None) -> str:
     """The local directory holding a checkpoint's shards; raises when they are not all on disk."""
     if os.path.isdir(model):
@@ -629,35 +626,14 @@ def _checkpoint_root(model: str, revision: str | None, download_dir: str | None)
 
 
 @functools.lru_cache(maxsize=4)
-def _checkpoint_census(model: str, revision: str | None, download_dir: str | None) -> dict[str, int] | None:
-    """Stored bytes by part (routed experts, mtp, visual, embed, other), from the local shards' headers.
+def _checkpoint_census(model: str, revision: str | None, download_dir: str | None) -> dict[parts.Part, int] | None:
+    """Stored bytes by `parts.Part`, from the local shards' headers.
 
     By the time an expert weight arrives every shard is on disk, so this reads nothing remote. None when the
     shards cannot be found, which the callers take as "not known"."""
-    import json
-    import struct
-
     try:
-        root = _checkpoint_root(model, revision, download_dir)
-        index = os.path.join(root, "model.safetensors.index.json")
-        if os.path.isfile(index):
-            with open(index) as f:
-                files = sorted(set(json.load(f)["weight_map"].values()))
-        else:
-            files = ["model.safetensors"]
-        parts = collections.Counter()
-        for name in files:
-            with open(os.path.join(root, name), "rb") as f:
-                (n,) = struct.unpack("<Q", f.read(8))
-                header = json.loads(f.read(n))
-            for key, info in header.items():
-                if key == "__metadata__":
-                    continue
-                a, b = info["data_offsets"]
-                part = ("mtp" if format.DRAFTER.search(key) else "visual" if format.VISION_TOWER.search(key)
-                        else "experts" if _ROUTED.search(key) else "embed" if "embed_tokens" in key else "other")
-                parts[part] += b - a
-        return dict(parts)
+        return {part: nbytes for part, (nbytes, _) in
+                parts.checkpoint_parts(_checkpoint_root(model, revision, download_dir)).items()}
     except Exception as e:  # pragma: no cover - defensive; the caller falls back
         logger.debug("cpu-offload: no checkpoint census (%s)", e)
         return None
@@ -677,12 +653,12 @@ def _census():
 def _rank_expert_bytes() -> int | None:
     """This rank's routed-expert bytes, as stored (projections and layers need not match in size)."""
     census, config = _census()
-    if not census or not census.get("experts"):
+    if not census or not census.get(parts.Part.EXPERTS):
         return None
     widths, rank = _uneven_widths()
     if widths is not None:
-        return census["experts"] * widths[rank] // sum(widths)
-    return census["experts"] // max(config.parallel_config.tensor_parallel_size, 1)
+        return census[parts.Part.EXPERTS] * widths[rank] // sum(widths)
+    return census[parts.Part.EXPERTS] // max(config.parallel_config.tensor_parallel_size, 1)
 
 
 #: VRAM the exclusive cap leaves to vLLM beyond the weights and MoE activations it can count: the CUDA context,
@@ -715,15 +691,15 @@ def _vram_for_experts(loader) -> int | None:
         return None
     tp = max(config.parallel_config.tensor_parallel_size, 1)
     params = set(getattr(loader, "cpu_offload_params", None) or ())
-    other = census.get("other", 0)
+    other = census.get(parts.Part.OTHER, 0) + census.get(parts.Part.HEAD, 0)
     if not embed_on_host():
-        other += census.get("embed", 0)
+        other += census.get(parts.Part.EMBED, 0)
     if config.speculative_config is not None:
-        other += census.get("mtp", 0)   # the drafter stays resident (`drafting`)
+        other += census.get(parts.Part.DRAFTER, 0)   # the drafter stays resident (`drafting`)
     mm = getattr(config.model_config, "multimodal_config", None)
-    tower_selected = any(format.VISION_TOWER.search(f"{p}.") for p in params)
+    tower_selected = any(parts.part_of(f"{p}.") is parts.Part.VISION for p in params)
     if mm is not None and not getattr(mm, "language_model_only", False) and not tower_selected:
-        other += census.get("visual", 0)
+        other += census.get(parts.Part.VISION, 0)
     total = torch.cuda.mem_get_info()[1]
     return max(_usable_vram() - other // tp - max(_VRAM_ALLOWANCE, total // 10) - _moe_activation_bytes(config), 0)
 

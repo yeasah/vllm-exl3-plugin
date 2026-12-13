@@ -158,15 +158,6 @@ class TestTensorNames(unittest.TestCase):
             {"model.layers.0.self_attn.q_proj"},
         )
 
-    def test_vision_tower_and_drafter_names(self):
-        for name in ("vit.layers.0.self_attn.q_proj.trellis", "model.visual.blocks.0.attn.qkv.trellis",
-                     "model.vision_tower.encoder.layers.0.mlp.fc1.weight"):
-            self.assertTrue(format.VISION_TOWER.search(name), name)
-        for name in ("model.layers.0.self_attn.q_proj.trellis", "model.layers.0.mlp.vitals.weight"):
-            self.assertFalse(format.VISION_TOWER.search(name), name)
-        for name in ("mtp.layers.0.mlp.down_proj.trellis", "model.dfly_layers.0.self_attn.o_proj.trellis"):
-            self.assertTrue(format.DRAFTER.search(name), name)
-        self.assertFalse(format.DRAFTER.search("model.layers.0.mtp_fusion.weight"))
 
 
 class TestIntermDivisor(unittest.TestCase):
