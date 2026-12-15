@@ -1815,7 +1815,10 @@ def gguf_pick(repo, q):
 def remote_code(args, repo):
     """Model-spec options letting transformers run code a checkpoint ships: only for a repo the user named with
     --trust-remote-code, never by default (qbench's engines refuse it unless a spec says so)"""
-    return { "trust_remote_code": True } if repo in (getattr(args, "trust_remote_code", None) or []) else {}
+    if repo not in (getattr(args, "trust_remote_code", None) or []):
+        return {}
+    attn = getattr(args, "remote_code_attn", None)
+    return { "trust_remote_code": True, **({ "attn_implementation": attn } if attn else {}) }
 
 def qbench_project(job, args, slice_, arms, results=None):
     """One qbench project per slice: a bf16-generated eval trace, or raw web text. arms: [(label, path)]"""
@@ -4504,6 +4507,11 @@ def main():
                             help="let transformers run the code REPO's checkpoint ships (its auto_map modeling files), for "
                                  "that repo's reference or threshold arm only (repeatable). Off for everything by default; "
                                  "review the code first")
+    cmd_qbench.add_argument('--remote-code-attn', metavar='IMPL',
+                            help="attention backend for the arms --trust-remote-code enables (e.g. sdpa). qbench defaults "
+                                 "them to eager, since some shipped code runs sdpa without a mask, but eager cannot score "
+                                 "long rows (it refuses a slice it cannot fit); use sdpa once the code is seen to build "
+                                 "its own causal mask")
     cmd_qbench.add_argument('--threshold', action='append',
                             help="a checkpoint everybody knows, e.g. the publisher's FP8 (REPO[@REVISION], repeatable): "
                                  "scored on every slice by the bf16 reference's own engine and drawn as a line on the "

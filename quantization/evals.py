@@ -1157,6 +1157,7 @@ def main():
     p.add_argument('--reference-hf', action='append', metavar='REPO[@REV]',
                    help="a checkpoint transformers runs (the publisher's FP8, say): ref:REPO@REV, REV default main")
     p.add_argument('--trust-remote-code', action='append', metavar='REPO', help="as quant.py qbench; review the code first")
+    p.add_argument('--remote-code-attn', metavar='IMPL', help="as quant.py qbench")
     p.add_argument('--only', default=None, help="score only these members this run (labels, comma-separated)")
     p.add_argument('--rescore', default=None, help="drop these members' rows and score them again (labels)")
     p.add_argument('--rescore-moved', action='store_true',
