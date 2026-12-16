@@ -26,6 +26,7 @@ def apply() -> None:
     from vllm.config import ModelConfig
 
     _qwen4_tokenizer_mode(ModelConfig)
+    _mistral4_config_format(ModelConfig)
     from vllm.model_executor.model_loader.default_loader import DefaultModelLoader
 
     _exl3_sidecar_safetensors(DefaultModelLoader)
@@ -190,6 +191,58 @@ def _qwen4_tokenizer_mode(ModelConfig) -> None:
             self.tokenizer_mode = "hf"
 
     __post_init__._exl3_patched = True
+    ModelConfig.__post_init__ = __post_init__
+
+
+def _mistral4_config_format(ModelConfig) -> None:
+    """An EXL3 Mistral-Small-4 is read through its `params.json`, with its EXL3 quantization config carried over.
+
+    `config.json` names `Mistral3ForConditionalGeneration` over a `mistral4` text config, and vLLM has no class for an
+    HF-format `mistral4`: transformers maps none to a causal LM, so the inner language model resolves no architecture
+    ("No model architectures are specified"). Its Mistral-format path does serve the model -- `params.json` maps to
+    `MistralLarge3ForCausalLM`, DeepSeek-V3 underneath, whose checkpoint names are the HF ones these quants carry --
+    but vLLM takes that path only for a repo with `consolidated*.safetensors`, and `params.json` still describes the
+    publisher's FP8 release. So under `config_format=auto`, for an EXL3 checkpoint with a `mistral4` text config and a
+    `params.json`: the Mistral format, the Mistral tokenizer if that is also `auto`, and `config.json`'s EXL3
+    `quantization_config` over the FP8 one, merged under whatever `hf_overrides` the user passed.
+    """
+    original = ModelConfig.__post_init__
+    if getattr(original, "_exl3_mistral4_patched", False):
+        return
+
+    @functools.wraps(original)
+    def __post_init__(self, *args, **kwargs):
+        if str(getattr(self.config_format, "value", self.config_format)) == "auto":
+            from vllm.transformers_utils.repo_utils import file_or_path_exists, get_hf_file_to_dict
+
+            try:
+                cfg = get_hf_file_to_dict("config.json", self.model, self.revision) or {}
+            except Exception:
+                cfg = {}
+            quant = cfg.get("quantization_config") or {}
+            if (quant.get("quant_method") == "exl3" and (cfg.get("text_config") or {}).get("model_type") == "mistral4"
+                    and file_or_path_exists(self.model, "params.json", self.revision)):
+                from .log import init_logger
+
+                init_logger(__name__).info(
+                    "EXL3 Mistral-Small-4 checkpoint: reading params.json (config_format=mistral), with config.json's "
+                    "EXL3 quantization_config in place of its FP8 one")
+                self.config_format = "mistral"
+                if str(getattr(self.tokenizer_mode, "value", self.tokenizer_mode)) == "auto":
+                    self.tokenizer_mode = "mistral"
+                ours = {"quantization_config": quant, "text_config": {"quantization_config": quant}}
+                user = self.hf_overrides
+                if callable(user):
+                    def overrides(config, _user=user):
+                        config.update({"quantization_config": quant})
+                        config.text_config.update({"quantization_config": quant})
+                        return _user(config)
+                    self.hf_overrides = overrides
+                else:
+                    self.hf_overrides = {**ours, **(user or {})}
+        original(self, *args, **kwargs)
+
+    __post_init__._exl3_mistral4_patched = True
     ModelConfig.__post_init__ = __post_init__
 
 

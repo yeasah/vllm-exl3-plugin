@@ -339,3 +339,51 @@ def test_the_output_head_is_found_flat_or_one_wrapper_down(modules, tied, quanti
     cfg.quantized_modules, cfg.tensor_storage, cfg.tie_word_embeddings, cfg.head_bits = modules, None, tied, None
     assert cfg.head_is_quantized() is quantized
     assert cfg._head_storage_exists() is ("lm_head" in modules or "language_model.lm_head" in modules)
+
+
+def _model_config_over(monkeypatch, config_json, params_json=True):
+    """A stand-in ModelConfig whose original __post_init__ records what it was handed, over a checkpoint whose
+    config.json is `config_json` and which does (or does not) ship params.json."""
+    from vllm.transformers_utils import repo_utils
+
+    monkeypatch.setattr(repo_utils, "get_hf_file_to_dict", lambda name, model, revision: config_json)
+    monkeypatch.setattr(repo_utils, "file_or_path_exists", lambda model, name, revision: params_json)
+
+    class ModelConfig:
+        def __init__(self, **kw):
+            self.model, self.revision = "m", None
+            self.config_format, self.tokenizer_mode, self.hf_overrides = "auto", "auto", {}
+            self.__dict__.update(kw)
+            self.__post_init__()
+
+        def __post_init__(self):
+            self.seen = (self.config_format, self.tokenizer_mode, self.hf_overrides)
+    stock_compat._mistral4_config_format(ModelConfig)
+    return ModelConfig
+
+
+_MS4 = {"quantization_config": {"quant_method": "exl3", "bits": 3.03}, "text_config": {"model_type": "mistral4"}}
+
+
+def test_an_exl3_mistral4_reads_params_json_with_its_exl3_quant_config(monkeypatch):
+    fmt, tok, over = _model_config_over(monkeypatch, _MS4)().seen
+    assert (fmt, tok) == ("mistral", "mistral")
+    assert over["quantization_config"]["quant_method"] == "exl3"
+    assert over["text_config"]["quantization_config"]["quant_method"] == "exl3"
+
+
+def test_the_users_choices_and_overrides_stand(monkeypatch):
+    cfg = _model_config_over(monkeypatch, _MS4)(tokenizer_mode="hf", hf_overrides={"max_position_embeddings": 4096})
+    fmt, tok, over = cfg.seen
+    assert (fmt, tok) == ("mistral", "hf")
+    assert over["max_position_embeddings"] == 4096 and over["quantization_config"]["quant_method"] == "exl3"
+    assert _model_config_over(monkeypatch, _MS4)(config_format="hf").seen[0] == "hf"   # an explicit format is kept
+
+
+@pytest.mark.parametrize("config_json,params_json", [
+    ({**_MS4, "quantization_config": {"quant_method": "fp8"}}, True),   # not EXL3
+    ({**_MS4, "text_config": {"model_type": "mistral"}}, True),         # Mistral-Small-3.x: vLLM serves it as is
+    (_MS4, False),                                                     # no params.json to read
+])
+def test_other_checkpoints_keep_vllms_detection(monkeypatch, config_json, params_json):
+    assert _model_config_over(monkeypatch, config_json, params_json)().seen == ("auto", "auto", {})
