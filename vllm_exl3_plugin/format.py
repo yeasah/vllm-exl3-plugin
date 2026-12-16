@@ -238,6 +238,28 @@ def infer_interm_divisor(ratio: float) -> float:
     return float(2**nearest)
 
 
+#: A tensor exllamav3 exported under a module key its architecture left unset: `get_tensors`
+#: formats `f"{key}.{None}"`. Seen as `<layer>.mlp.None` in turboderp's Mistral-Small-4 (exllamav3
+#: 1.4.0): the per-expert routing scale `interm_div` was folded into, a constant 128.0.
+UNSET_KEY_TENSOR = re.compile(r".*\.None")
+
+#: Constants seen in dropped unset-key tensors this process, for `check_interm_divisor`
+dropped_unset_key_constants: set[float] = set()
+
+
+def check_interm_divisor(measured: float) -> None:
+    """The measured divisor must be the constant any dropped unset-key tensor carried.
+
+    Dropping `mlp.None` is only sound because the plugin recovers the same factor from `suh`;
+    applying both would scale every routed expert by its square. If the two disagree, neither is
+    known to be right."""
+    if dropped_unset_key_constants and dropped_unset_key_constants != {measured}:
+        raise EXL3FormatError(
+            f"routed-expert divisor measured from suh is {measured:g}, but the checkpoint's "
+            f"unset-key tensors carried {sorted(dropped_unset_key_constants)}; exllamav3 wrote "
+            f"those as the routing-side compensation for the same divisor, so they must agree")
+
+
 def shard_bounds(
     dim_size: int, tp_rank: int, tp_size: int, what: str = "dimension",
     uneven: bool = False,

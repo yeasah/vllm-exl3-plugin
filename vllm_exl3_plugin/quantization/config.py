@@ -531,11 +531,8 @@ class EXL3Config(QuantizationConfig):
         """
         if self.tie_word_embeddings:
             return False
-        if self.quantized_modules is not None:
-            return "lm_head" in self.quantized_modules
-        if self.tensor_storage is not None:
-            head = self.tensor_storage.get("lm_head")
-            return bool(head) and head.get("quant_format") == "exl3"
+        if self.quantized_modules is not None or self.tensor_storage is not None:
+            return self._stored_head_key() is not None
         # No storage map (pre-v0.0.2-era repos): `head_bits` in config.json's
         # quantization_config is the remaining signal. Checkpoints that quantize
         # the head always set it; the ones that do not, omit it entirely.
@@ -549,12 +546,25 @@ class EXL3Config(QuantizationConfig):
         false for every tied model precisely because vLLM skips those weights.
         Here the tying is the reason to look.
         """
-        if self.quantized_modules is not None:
-            return "lm_head" in self.quantized_modules
-        if self.tensor_storage is not None:
-            head = self.tensor_storage.get("lm_head")
-            return bool(head) and head.get("quant_format") == "exl3"
+        if self.quantized_modules is not None or self.tensor_storage is not None:
+            return self._stored_head_key() is not None
         return self.head_bits is not None
+
+    def _stored_head_key(self) -> str | None:
+        """The output head's key among the checkpoint's EXL3 modules, if it is one.
+
+        `lm_head`, or one wrapper down for a multimodal checkpoint that nests the language model's head
+        (turboderp's Mistral-Small-4: `language_model.lm_head`). One level only, so a drafter's head
+        (`mtp.layers.N.*`) is never taken for the model's.
+        """
+        if self.quantized_modules is not None:
+            heads = {k for k in self.quantized_modules if k == "lm_head" or re.fullmatch(r"[^.]+\.lm_head", k)}
+        else:
+            heads = {k for k, v in self.tensor_storage.items()
+                     if (k == "lm_head" or re.fullmatch(r"[^.]+\.lm_head", k)) and v and v.get("quant_format") == "exl3"}
+        if len(heads) > 1:
+            raise format.EXL3FormatError(f"more than one quantized output head in the checkpoint: {sorted(heads)}")
+        return next(iter(heads), None)
 
     def embedding_is_quantized(self) -> bool:
         """Whether the token embedding is served from EXL3 storage.

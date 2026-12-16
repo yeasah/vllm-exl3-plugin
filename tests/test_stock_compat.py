@@ -282,3 +282,60 @@ def test_the_sidecar_filter_leaves_everything_else_alone(tmp_path, quant_method,
     _checkpoint(tmp_path, quant_method, index)
     _, got, _, _ = _loader_over(tmp_path, files)._prepare_weights()
     assert [p.rsplit("/", 1)[1] for p in got] == files
+
+
+def _weights_over(tensors, quantization="exl3"):
+    """A stand-in for DefaultModelLoader whose get_all_weights yields `tensors` for a model of `quantization`."""
+    class Loader:
+        def get_all_weights(self, model_config, model):
+            yield from tensors.items()
+    stock_compat._exl3_unset_key_tensors(Loader)
+    return list(Loader().get_all_weights(types.SimpleNamespace(quantization=quantization), None))
+
+
+@pytest.fixture
+def no_dropped_constants(monkeypatch):
+    from vllm_exl3_plugin import format
+    monkeypatch.setattr(format, "dropped_unset_key_constants", set())
+    return format
+
+
+def test_a_constant_unset_key_tensor_is_dropped_and_its_constant_kept(no_dropped_constants):
+    # turboderp's Mistral-Small-4 (exllamav3 1.4.0): interm_div's routing-side scale under `mlp.None`
+    got = _weights_over({"language_model.model.layers.0.mlp.None": torch.full((128,), 128.0, dtype=torch.bfloat16),
+                         "language_model.model.layers.0.mlp.gate.weight": torch.zeros(128, 8)})
+    assert [n for n, _ in got] == ["language_model.model.layers.0.mlp.gate.weight"]
+    assert no_dropped_constants.dropped_unset_key_constants == {128.0}
+    no_dropped_constants.check_interm_divisor(128.0)
+
+
+def test_a_dropped_constant_the_measurement_disagrees_with_refuses_the_load(no_dropped_constants):
+    _weights_over({"layers.0.mlp.None": torch.full((128,), 128.0)})
+    with pytest.raises(no_dropped_constants.EXL3FormatError, match="must agree"):
+        no_dropped_constants.check_interm_divisor(64.0)
+
+
+def test_a_varying_unset_key_tensor_is_refused_not_dropped(no_dropped_constants):
+    with pytest.raises(no_dropped_constants.EXL3FormatError, match="not a constant"):
+        _weights_over({"layers.0.mlp.None": torch.arange(128.0)})
+
+
+def test_unset_key_tensors_of_other_quantizations_pass_through(no_dropped_constants):
+    got = _weights_over({"layers.0.mlp.None": torch.arange(4.0)}, quantization="fp8")
+    assert [n for n, _ in got] == ["layers.0.mlp.None"]
+    no_dropped_constants.check_interm_divisor(1.0)   # nothing dropped, nothing to hold it to
+
+
+@pytest.mark.parametrize("modules,tied,quantized", [
+    ({"lm_head"}, False, True),
+    ({"language_model.lm_head"}, False, True),             # Mistral-Small-4: nested under the multimodal wrapper
+    ({"mtp.layers.0.lm_head", "model.norm"}, False, False),  # a drafter's head is not the model's
+    ({"language_model.lm_head"}, True, False),             # tied: vLLM skips lm_head.*, the embedding serves it
+])
+def test_the_output_head_is_found_flat_or_one_wrapper_down(modules, tied, quantized):
+    from vllm_exl3_plugin.quantization.config import EXL3Config
+
+    cfg = object.__new__(EXL3Config)
+    cfg.quantized_modules, cfg.tensor_storage, cfg.tie_word_embeddings, cfg.head_bits = modules, None, tied, None
+    assert cfg.head_is_quantized() is quantized
+    assert cfg._head_storage_exists() is ("lm_head" in modules or "language_model.lm_head" in modules)

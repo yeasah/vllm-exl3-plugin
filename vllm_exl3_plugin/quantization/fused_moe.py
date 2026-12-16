@@ -298,6 +298,7 @@ class EXL3MoEMethod(FusedMoEMethodBase):
         layer.exl3_interm_div = self._interm_divisor(
             layer._exl3_gate_suh, layer._exl3_up_suh
         )
+        format.check_interm_divisor(layer.exl3_interm_div)
         if layer.exl3_interm_div != 1.0:
             # Once, not once per layer: every MoE layer in a checkpoint carries
             # the same divisor, and there are 39 of them in Laguna-XS.

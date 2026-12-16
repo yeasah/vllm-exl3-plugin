@@ -29,6 +29,7 @@ def apply() -> None:
     from vllm.model_executor.model_loader.default_loader import DefaultModelLoader
 
     _exl3_sidecar_safetensors(DefaultModelLoader)
+    _exl3_unset_key_tensors(DefaultModelLoader)
     _fused_shard_loading(MergedColumnParallelLinear, QKVParallelLinear)
     _replicated_linear_loading(ReplicatedLinear)
     try:
@@ -112,6 +113,41 @@ def _exl3_sidecar_safetensors(DefaultModelLoader) -> None:
 
     _prepare_weights._exl3_patched = True
     DefaultModelLoader._prepare_weights = _prepare_weights
+
+
+def _exl3_unset_key_tensors(DefaultModelLoader) -> None:
+    """An EXL3 checkpoint's `<module>.None` tensors are dropped if constant, refused otherwise.
+
+    exllamav3 1.4.0 exported the per-expert routing scale it folds `interm_div` into under an unset key, so turboderp's
+    Mistral-Small-4 carries `layers.N.mlp.None`, 128.0 throughout, and the model's loader fails with a KeyError. The
+    plugin measures the same divisor from `suh` and compensates for it itself, so the tensor is dropped and its constant
+    recorded for `format.check_interm_divisor` to hold the measurement to. A non-constant one is some other unset-key
+    export with no known meaning: refused, not dropped.
+    """
+    original = DefaultModelLoader.get_all_weights
+    if getattr(original, "_exl3_patched", False):
+        return
+
+    @functools.wraps(original)
+    def get_all_weights(self, model_config, model):
+        weights = original(self, model_config, model)
+        if model_config.quantization != "exl3":
+            yield from weights
+            return
+        from .format import EXL3FormatError, UNSET_KEY_TENSOR, dropped_unset_key_constants
+
+        for name, tensor in weights:
+            if not UNSET_KEY_TENSOR.fullmatch(name):
+                yield name, tensor
+                continue
+            values = tensor.flatten().float().unique()
+            if values.numel() != 1:
+                raise EXL3FormatError(f"{name}: a tensor exported under an unset module key, and not a constant; "
+                                      f"no known exllamav3 export looks like this")
+            dropped_unset_key_constants.add(values.item())
+
+    get_all_weights._exl3_patched = True
+    DefaultModelLoader.get_all_weights = get_all_weights
 
 
 def _qwen4_tokenizer_mode(ModelConfig) -> None:
