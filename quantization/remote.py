@@ -294,6 +294,13 @@ def do_probe(job):
         args += f" --quant-parallel {job['args'].quant_parallel}"
     if job['args'].qbench_parallel:
         args += f" --qbench-parallel {job['args'].qbench_parallel}"
+    if job['args'].remote_code_attn:
+        args += f" --remote-code-attn {job['args'].remote_code_attn}"
+    if job['args'].trust_base_model:
+        args += f" --trust-remote-code {job['args'].model}"
+    if job['args'].trust_remote_code:
+        for r in job['args'].trust_remote_code:
+            args += f" --trust-remote-code {r}"        
 
     trace_args = ""
     if job['args'].traces_generator:
@@ -325,6 +332,13 @@ def do_qbench(job, reference):
     if job['args'].threshold_gguf:
         for r in job['args'].threshold_gguf:
             args += f" --threshold-gguf {r}"
+    if job['args'].remote_code_attn:
+        args += f" --remote-code-attn {job['args'].remote_code_attn}"
+    if job['args'].trust_base_model:
+        args += f" --trust-remote-code {job['args'].model}"
+    if job['args'].trust_remote_code:
+        for r in job['args'].trust_remote_code:
+            args += f" --trust-remote-code {r}"        
     if reference:
         args += f" --reference-min-bits {job['args'].min_bits} --reference-max-bits {job['args'].max_bits + 0.1}"
         if job['args'].reference:
@@ -488,6 +502,11 @@ def main():
     parser.add_argument('--gguf-quants', help='GGUF quants to use for reference ladder. The usual lineup for a 3-6bpw ladder is the repo equivalent of IQ2_M,IQ3_XXS,IQ3_M,IQ4_XS,Q4_K_M,Q5_K_M')
     parser.add_argument('--reference-gguf', action='append', help='GGUF reference repo to eval against')
     parser.add_argument('--threshold-gguf', action='append', help='one GGUF file as a threshold line, REPO@QUANT')
+
+    # qbench or probe
+    parser.add_argument('--trust-base-model', action='store_true')
+    parser.add_argument('--trust-remote-code', action='append')
+    parser.add_argument('--remote-code-attn', help='attention backend for remote-code repos, (i.e. sdpa -- see quant.py docs)')
 
     args = parser.parse_args()
     recordpath=args.record_dir

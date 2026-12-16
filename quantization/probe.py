@@ -153,8 +153,14 @@ def main(a):
         slices.append("recall")
     qbench_devs = devlist * (a.qbench_parallel)
     revisions = draws + [n for tag, _, _ in table for n in names[tag]]
+    trust = []
+    if a.remote_code_attn:
+        trust += [ "--remote-code-attn", a.remote_code_attn ]
+    if a.trust_remote_code:
+        for repo in a.trust_remote_code:
+            trust += [ "--trust-remote-code", repo ]
     run(["python3", QUANT, "-m", a.model, "qbench", "-d", ",".join(qbench_devs), "--slices", ",".join(slices),
-         "--revisions", ",".join(revisions), "--allow-converter-mismatch"])
+         "--revisions", ",".join(revisions), "--allow-converter-mismatch"] + trust)
     report(W, slices, draws, {tag: names[tag] for tag, _, _ in table if tag != "low"}, names.get("low"))
 
 
@@ -420,6 +426,8 @@ if __name__ == "__main__":
                    help="Maximum number of quantize runs to allow per GPU")
     p.add_argument("--qbench-parallel", type=int, default=1,
                    help="Maximum number of qbench runs to allow per GPU")
+    p.add_argument('--trust-remote-code', action='append')
+    p.add_argument('--remote-code-attn')
     a = p.parse_args()
     if not a.model or "/" not in a.model:
         raise SystemExit("-m takes the base model's repo id, as quant.py does")
