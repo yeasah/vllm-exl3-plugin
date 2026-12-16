@@ -1454,17 +1454,28 @@ def grow_late(worker, extensible: bool) -> None:
             transient = max(peak, growth)
             keep = transient + max(floor, int(transient * ext.KV_CACHE_MARGIN_FRACTION))
         how = f"the extensible KV cache keeps {keep / (1 << 30):.2f} GiB (transient and margin)"
+        # What the two bounds below leave room for inside torch's allowance: the transient *with* its margin, as the
+        # keep above has it, less only the non-torch reserve (outside torch's cap). The bare transient left no margin
+        # whenever a bound was the tighter one: Mistral-Small-4 at 0.973, TP=2, placed slots to torch's cap less the
+        # 0.77 GiB profiled peak, and a long-context 8192-token prefill chunk needed ~17% more (2026-12-15) -- the
+        # unprofiled excess the margin is there for
+        headroom = getattr(ext, "KV_CACHE_GROWTH_HEADROOM", None)
+        if headroom is not None:   # the fork's: margin on the peak, growth with headroom
+            transient = max(peak + max(floor, int(peak * ext.KV_CACHE_MARGIN_FRACTION)), int(growth * headroom))
+        else:
+            transient = max(peak, growth)
+            transient += max(floor, int(transient * ext.KV_CACHE_MARGIN_FRACTION))
         # An explicit gpu_memory_utilization bounds the slots as the fork bounds its own KV: the requested budget less
         # what was consumed since the startup snapshot and the transient. Free memory alone reaches past it into what
         # the operator left for others (on WSL, the desktop's VRAM, which then pages: 0.63 GiB over 10 GiB on a 3060)
         requested = getattr(worker, "requested_memory", None)
         snapshot = getattr(worker, "init_snapshot", None)
         if requested and snapshot is not None:
-            within = int(requested) - (snapshot.free_memory - free) - max(peak, growth)
+            within = int(requested) - (snapshot.free_memory - free) - transient
             if within < free - keep:
                 keep = free - max(within, 0)
                 how = (f"the requested {requested / (1 << 30):.2f} GiB (gpu_memory_utilization) bounds them, less "
-                       f"the {max(peak, growth) / (1 << 30):.2f} GiB transient")
+                       f"the {transient / (1 << 30):.2f} GiB transient and margin")
         # The slots are torch allocations, so torch's cap bounds them too: what it leaves above what torch holds now,
         # less the transient it must still fit. Under a budget below the device the fork caps torch at the budget
         # (charging the CUDA context and the non-torch reserve, which the snapshot-relative bound above does not), and
@@ -1472,11 +1483,11 @@ def grow_late(worker, extensible: bool) -> None:
         # at a 12.65 GiB cap and failed to start (2026-12-10)
         limit = getattr(kv, "torch_memory_limit", None)
         if limit is not None:
-            in_torch = int(limit) - torch.cuda.memory_reserved(cache.device) - max(peak, growth)
+            in_torch = int(limit) - torch.cuda.memory_reserved(cache.device) - transient
             if in_torch < free - keep:
                 keep = free - max(in_torch, 0)
                 how = (f"torch's {limit / (1 << 30):.2f} GiB cap bounds them, less the "
-                       f"{max(peak, growth) / (1 << 30):.2f} GiB transient")
+                       f"{transient / (1 << 30):.2f} GiB transient and margin")
     else:
         util = cpu_offload.gpu_utilization(worker.cache_config)
         keep = int(total * (1 - util)) + _LATE["peak"]

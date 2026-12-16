@@ -293,7 +293,7 @@ class _GrowRecorder:
         pass
 
 
-def _grow_late_slots(monkeypatch, requested, init_free, free=5 << 30):
+def _grow_late_slots(monkeypatch, requested, init_free, free=5 << 30, torch_limit=None, torch_reserved=0):
     from vllm_exl3_plugin import expert_cache as ec
 
     from vllm.v1.worker import extensible_kv_cache as ext
@@ -306,7 +306,9 @@ def _grow_late_slots(monkeypatch, requested, init_free, free=5 << 30):
     monkeypatch.setattr(ec.torch.cuda, "empty_cache", lambda: None)
     monkeypatch.setattr(ec.torch.cuda, "mem_get_info", lambda *a: (free, 12 * gib))
     ec._LATE.update(cache=cache, slot_bytes=gib // 100, layers=1, peak=0)
-    kv = types.SimpleNamespace(reserved_headroom_bytes=gib // 4, torch_reserve_growth_bytes=gib // 4)
+    monkeypatch.setattr(ec.torch.cuda, "memory_reserved", lambda *a: torch_reserved)
+    kv = types.SimpleNamespace(reserved_headroom_bytes=gib // 4, torch_reserve_growth_bytes=gib // 4,
+                               torch_memory_limit=torch_limit)
     worker = types.SimpleNamespace(model_runner=types.SimpleNamespace(extensible_kv_cache=kv),
                                    requested_memory=requested, init_snapshot=types.SimpleNamespace(free_memory=init_free))
     ec.grow_late(worker, extensible=True)
@@ -315,9 +317,9 @@ def _grow_late_slots(monkeypatch, requested, init_free, free=5 << 30):
 
 def test_late_slots_stay_inside_an_explicit_utilization(monkeypatch):
     gib = 1 << 30
-    # 10 GiB requested, 6 consumed since the snapshot (11 free then, 5 now), 0.25 transient: 3.75 GiB for slots,
-    # where free less the extensible keep would allow more
-    assert _grow_late_slots(monkeypatch, requested=10 * gib, init_free=11 * gib) == 375
+    # 10 GiB requested, 6 consumed since the snapshot (11 free then, 5 now), 0.25 transient with its margin (the
+    # 0.3 floor) 0.55: 3.45 GiB for slots, where free less the extensible keep would allow more
+    assert _grow_late_slots(monkeypatch, requested=10 * gib, init_free=11 * gib) == 345
 
 
 def test_late_slots_unbounded_utilization_keeps_the_device_bound(monkeypatch):
@@ -327,3 +329,12 @@ def test_late_slots_unbounded_utilization_keeps_the_device_bound(monkeypatch):
     # unset utilization resolves to the whole card: the requested bound (5.75 GiB) is looser than free less the keep
     keep = ext.kv_cache_keep_bytes(gib // 4, gib // 4, 3 * gib // 10, ext.KV_CACHE_MARGIN_FRACTION, gib // 8)
     assert _grow_late_slots(monkeypatch, requested=12 * gib, init_free=11 * gib) == ((5 << 30) - keep) // (gib // 100)
+
+
+def test_late_slots_under_torchs_cap_keep_the_margin(monkeypatch):
+    gib = 1 << 30
+    # torch capped at 8 GiB holding 6: 2 GiB in its allowance, less the 0.25 transient *and* its margin (0.55 in all)
+    # leaves 1.45 GiB of slots. The bare transient (1.75 GiB of slots) is what let Mistral-Small-4's long-context
+    # prefill run out of torch's allowance
+    assert _grow_late_slots(monkeypatch, requested=12 * gib, init_free=11 * gib,
+                            torch_limit=8 * gib, torch_reserved=6 * gib) == 145
