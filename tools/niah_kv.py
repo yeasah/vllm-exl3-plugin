@@ -131,7 +131,7 @@ def run(model, kv, boundary, n, outp, ctx):
     print("RESULT", json.dumps({k: v for k, v in res.items()
                                 if k not in ("items", "depths")}), flush=True)
     sys.stdout.flush()
-    os._exit(0)
+    gsm8k_kv.hard_exit()
 
 
 if __name__ == "__main__":

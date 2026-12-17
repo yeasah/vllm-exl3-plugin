@@ -222,7 +222,21 @@ def run(model, kv, boundary, n, outp, mode):
     json.dump(res, open(outp, "w"), indent=1)
     print("RESULT", json.dumps({k: v for k, v in res.items() if k != "items"}), flush=True)
     sys.stdout.flush()
-    os._exit(0)  # vLLM can hang on interpreter shutdown; the result is on disk
+    hard_exit()
+
+
+def hard_exit():
+    """Exit without interpreter shutdown, which vLLM can hang; the result is on disk.
+
+    ``os._exit`` skips the engine's teardown, and on vLLM 0.35 the EngineCore
+    subprocess then outlives us holding its GPU memory, so the next run in a
+    sweep starts into a full card. Kill our own children first.
+    """
+    import psutil
+
+    for child in psutil.Process().children(recursive=True):
+        child.kill()
+    os._exit(0)
 
 
 def mcnemar(a, b):
