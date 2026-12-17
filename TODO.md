@@ -87,22 +87,44 @@ which forced a re-bless of every entry; a full freeze stays the way to prune unu
 the one cache class not frozen, shown to matter or not; (5) TP=4/8 tiers on a rental, with a hub prefetch
 before it starts; (6) the decode-time margin at each greedy step (top-2 logprob gap), so a changed continuation
 reports whether it flipped at a near-tie or a decided token: today a near-tie is known only by its history
-(`suite.MINICPM_BLOCKQ_P0_NEAR_TIE`, six flips at bumps). Evidence: [bench/README.md](bench/README.md).
+(`suite.MINICPM_BLOCKQ_P0_NEAR_TIE`, six flips at bumps); (7) a quantized-KV quality tier: paired 5-shot
+GSM8K (`tools/gsm8k_kv.py`) for `auto` against each KV dtype the appliance can
+recommend (`tq4`, `fp8`, `nvfp4`), alerting on a shift in paired cost. Use all 1319 items (~4 min an arm):
+at 500, a first-500 subset showed tq4's bf16 cost doubling from 0.28 to 0.35 (-3.4 -> -6.8), which the full set
+put at -2.8 -> -3.2, tq4 against tq4 80/73 -- nothing to see, but nothing else would have checked. Evidence: [bench/README.md](bench/README.md),
+[docs/kv-formats.md](docs/kv-formats.md).
 
-## `tq-decode-slowdown` — TurboQuant decode at long context: upstream's cost or our slabbing?
+## `tq-decode-slowdown` — TurboQuant decode at long context: kernel cost, and carrying the fix
 
-**Outcome:** know whether `turboquant_4bit_nc`'s long-context decode slowdown is TurboQuant's own or
-ours. In a 135k-token session on Ornith-1.5-9B it decoded at 15 tok/s against fp8's 38 and NVFP4's 36
-on the same RTX 3060, falling steadily from 28 tok/s at 45k (docs/turboquant-kv.md, "Not TurboQuant").
+**Outcome:** `turboquant_4bit_nc` decode at depth priced on our cards, against fp8 and NVFP4, before and
+after upstream's grouped decode kernel; the appliance's fits use whichever number we ship. Seen: 28 tok/s
+at 45k falling to 15 at 135k on a 3060 (Ornith-1.5-9B), against fp8's 38 and NVFP4's 36.
 
-**Unblocks:** TurboQuant as a long-context option, and whether our continuation-prefill slabbing
-(`4e6e94c5a0`, `b5e5eb4be3`) owes a fix.
+**Unblocks:** TurboQuant as a long-context option, and an honest per-depth decode cost for the appliance.
 
-**Candidate:** decode tok/s at 50k/100k/135k on the stock vLLM 0.32.0 venv
-(`/home/bulk/ypell/venv-vllm-stock`) against the fork, same bf16 model at TP=2 and same request. First
-suspect on our side: `b5e5eb4be3` makes `_tq_full_dequant_kv`'s slab offset a `tl.constexpr`, so Triton
-compiles a variant per distinct offset (the "JIT compilation during inference" warning seen in these
-runs) -- a cost that grows with context, though on the prefill side.
+**Candidate:** per-layer decode time against context on this card for tq4/fp8/nvfp4, then the same with
+vllm#69273 + vllm#68834 cherry-picked into the fork (an optimization, so the fork, not a plugin patch).
+Reason: our slabbing is prefill-only (`_continuation_prefill_chunked`), and upstream's decode kernel
+launches one program per *query* head, re-reading each KV head once per GQA member; #68834 groups them
+and reports 2.25x at 100K on H200. Expect to carry it (#48235, the GQA-4 predecessor, closed unreviewed);
+#40792 conflicts textually. Separately, the per-turn continuation-prefill cost against stock is the one
+place our slabbing could still owe something. Evidence: [docs/kv-formats.md](docs/kv-formats.md).
+
+## `kv-nvfp4` — NVFP4 KV: which layers to protect, and a prefill that does not read its own quantization
+
+**Outcome:** NVFP4 as good a "fast, less accurate" 4-bit option as it can be made, with its cost stated per
+configuration for the appliance. Characterized on Qwen3-4B (2026-12-17): free-of-scales, 2.6-6.4 points on
+retrieval where tq4 is ~free; half of that is its prefill reading the quantized cache, not the format.
+
+**Unblocks:** a 4-bit default the appliance can pick on speed without giving up more retrieval than it must.
+
+**Candidate, in queue order:** (1) protection under weight quantization -- 0,1,34,35 halves the cost on 3bpw
+and does nothing on bf16; find the right set with `tools/kvfmt/needle_gen.py` (per-layer arms, no kernel
+work) before more grid time; (2) last in the 4-bit queue, after `tq-decode-slowdown`: prefill attending over
+fresh K/V in the FlashInfer backend (the only one with NVFP4 KV), both FA2 and TRT-LLM-gen paths -- emulation
+says it halves the retrieval cost at no decode or memory price. Scale provenance stays relevant for models
+with wider K/V range than Qwen3-4B (pipeline scales, or calibration traces beside eval traces); one model
+does not rule out a larger cost elsewhere. Evidence: [docs/kv-formats.md](docs/kv-formats.md).
 
 ## `disk-tier` — Experts below host RAM, read from the checkpoint on use
 
@@ -592,7 +614,7 @@ moves the old `eval_swe.json` aside: eval-traces reuses a trace that exists.
 - `kvarn-accuracy` — 2026-11-05: moved to FUTURE.md.
 - `qbench-noise-floor` — 2026-11-05: moved to FUTURE.md.
 - `mtp-turboquant` — 2026-11-05: moved to FUTURE.md.
-- `kv-nvfp4` — 2026-11-05: moved to FUTURE.md.
+- `kv-nvfp4` — 2026-11-05: moved to FUTURE.md; back 2026-12-16.
 - `transformers-backend` — 2026-11-05: moved to FUTURE.md.
 - `gemma4-e2b` — 2026-11-05: moved to FUTURE.md.
 - `gguf-our-imatrix` — 2026-11-05: moved to FUTURE.md.

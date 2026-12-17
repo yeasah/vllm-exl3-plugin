@@ -1,0 +1,164 @@
+# KV cache formats: what each costs, and why
+
+*fp8, TurboQuant `turboquant_4bit_nc` (tq4) and NVFP4 compared on the same instruments, so the
+appliance can choose a KV format from evidence rather than from capacity alone. Measured on
+Qwen3-4B (bf16 and a 3.00bpw EXL3 conversion), vLLM 0.35 fork, 2x RTX 5060 Ti (SM120),
+2026-12-16/17. TurboQuant's page geometry and boundary-layer history live in
+[turboquant-kv.md](turboquant-kv.md); KVarN, measured and shelved, in [kvarn.md](kvarn.md).
+Open work: `kv-nvfp4` and `tq-decode-slowdown` in [TODO.md](../TODO.md).*
+
+## The short version
+
+| | capacity vs bf16 | quality cost (this model) | decode at depth | runs on |
+|---|---|---|---|---|
+| fp8 (scale 1.0) | 2x | none detected | fast | most backends |
+| tq4, boundary layers native | ~3.8x | 0 to -1 on retrieval, -0.4 to -3 on GSM8K | **slows with context** (see below) | TurboQuant backend; no sliding window without our fix, no FA3 |
+| NVFP4 (scale 1.0) | ~3.6x | **-2.6 to -6.4 on retrieval**, -2 to -6 on GSM8K | fast | FlashInfer only; SM80/90/120 via its FA2 kernels, SM100 via TRT-LLM-gen |
+
+That is a genuine fast-less-accurate / slow-more-accurate pair, and roughly half of NVFP4's gap
+is not the format (below). One model, two tasks: read the signs and rough sizes, not the
+decimals, and do not assume a model with different K/V statistics behaves the same.
+
+## Instruments
+
+- **Many-shot GSM8K** ([tools/gsm8k_kv.py](../tools/gsm8k_kv.py)): 500 items at 5/42/175 shots
+  (~0.7K/8K/33K tokens), greedy, paired McNemar against `auto` on the same items.
+- **16 same-key needles** ([tools/niah_kv.py](../tools/niah_kv.py)): 100 trials x 16 values at
+  8K and 32K, 1600 paired outcomes. The stronger instrument of the two.
+- **Free-generation emulation** ([tools/kvfmt/needle_gen.py](../tools/kvfmt/needle_gen.py)): the
+  needle probe in transformers with each format applied to K (post-RoPE) and V in software,
+  pairing item-for-item with the vLLM runs. Validated: bf16 agrees with vLLM `auto` on 1598/1600
+  values, and the emulated formats reproduce vLLM's ordering and sizes. About 20 s per trial
+  per arm, so an hour for a full arm -- the cheapest instrument found that ranks formats
+  correctly. Its value is testing format variants with no kernel work.
+
+**Two instruments that do not rank formats** (recorded so nobody rebuilds them): mean
+attention-output error per layer, and teacher-forced needle NLL with K/V quantized in every
+layer ([tools/kvfmt/nvfp4_attn.py](../tools/kvfmt/nvfp4_attn.py),
+[tools/kvfmt/needle_tf.py](../tools/kvfmt/needle_tf.py)). Both put tq4 and NVFP4 within ~10% of
+each other where generation separates them 4:1. Generation compounds a slip -- a skipped or
+repeated needle derails the rest of the list -- and teacher forcing removes exactly that.
+
+**Archived results do not pair with a new stack.** vLLM 0.28 -> 0.35 on a different card flipped
+24/500 `auto` items. Every arm here was rerun. **And 500-item cells mislead at p~0.05**: a
+first-500 subset showed tq4's bf16 cost doubling from 0.28 to 0.35 (-3.4 -> -6.8); the full
+1319 put it at -2.8 -> -3.2, tq4 against tq4 80/73, p=0.63, with stock 0.28, stock 0.35 and the
+fork all agreeing (archive on the 5070 Ti: -2.3). No regression; a gate for this kind of drift
+needs the full set (`bench-gaps` in TODO).
+
+## Quality: the grid
+
+Change against `auto` on the same items; lost/gained items; bold p<0.05. tq4 runs with its
+stock boundary protection (layers 0,1,34,35 native); NVFP4 and fp8 with none.
+
+| weights | cell | auto | fp8 | tq4 | NVFP4 | NVFP4 + protection |
+|---|---|---|---|---|---|---|
+| bf16 | GSM8K 0.7K | 88.8% | -2.0 | **-5.6** | **-5.6** | **-4.0** |
+| | GSM8K 8K | 89.6% | -1.2 | **-2.6** | **-3.8** | **-3.8** |
+| | GSM8K 33K | 87.2% | -2.0 | -0.4 | -3.0 | -2.8 |
+| | needle 8K | 97.5% | **-0.8** | -0.8 | **-2.6** (58/17) | **-2.9** |
+| | needle 32K | 87.4% | **+2.2** | +0.1 | **-6.1** (196/99) | **-4.7** |
+| 3bpw | GSM8K 0.7K | 75.0% | -0.2 | -1.6 | -2.2 | -0.6 |
+| | GSM8K 8K | 80.0% | -1.0 | -2.4 | **-5.4** | -2.6 |
+| | GSM8K 33K | 76.2% | -3.2 | -3.0 | **-6.2** | -3.2 |
+| | needle 8K | 97.4% | -0.4 | -0.6 | **-6.4** (127/24) | **-3.2** |
+| | needle 32K | 87.2% | +0.3 | **-1.9** | **-5.9** (194/100) | **-3.9** |
+
+- **fp8 at scale 1.0 is free** here.
+- **tq4 holds retrieval**; its GSM8K cost is real at short context on bf16 (full 1319: -2.8 to
+  -3.2, p~0.001) and small elsewhere.
+- **NVFP4 costs 2.6-6.4 on retrieval**, worst exactly where tq4 is free.
+- **Protection helps NVFP4 only under weight quantization.** On bf16 protected vs unprotected
+  is a coin flip in every cell (largest 139/161, p=0.2); on 3bpw it roughly halves the cost and
+  is significant on needle 8K (58/109, p=1e-4). Whether 0,1,34,35 is the right set is open.
+
+## Why NVFP4 costs what it does
+
+**Not the scales.** vLLM's write stores each 16-value block's scale as `(max/6)/k_scale` in E4M3
+with `k_scale` defaulting to 1.0 ([attention.py:177](../deps/vllm/vllm/model_executor/layers/attention/attention.py#L177));
+`calculate_kv_scales` no longer exists. Emulating that on real K/V
+([tools/kvfmt/nvfp4_scale.py](../tools/kvfmt/nvfp4_scale.py)), a calibrated global scale moves
+mean relative error by under 1% (K 8.25e-3 both ways, V 8.83e-3 -> 8.81e-3), even on layer 0's
+V where 76% of block scales sit in E4M3's subnormal range. The error is E2M1's own floor,
+~0.85% on every layer. Calibration would matter for range, not precision: at 1.0 a block max
+above ~2688 saturates (Qwen3-4B's largest K is 282), and fp8 at 1.0 saturates at 448 -- a model
+with larger K outliers hits fp8 first. The FlashInfer warning about scaling factors is printed
+for every quantized dtype and says nothing specific.
+
+**Not outliers that rotation would fix.** A Hadamard rotation before NVFP4 is neutral on mean
+attention-output error (0.191 -> 0.196) and catastrophic on layer 0 (0.21 -> 0.65): that layer's
+K carries one huge outlier (282 against a median block max of 5.9), and rotating spreads it
+into every block's scale. TurboQuant rotates and shows the same layer-0 blowup (0.50) -- which
+is very likely why its boundary protection is "layer 0, entirely"
+([turboquant-kv.md](turboquant-kv.md)).
+
+**Not vLLM's kernels.** The software emulation loses as much as vLLM's real path.
+
+**Half of it is the prefill path.** NVFP4's prefill reads K/V back from the quantized paged cache
+(FlashInfer writes before attending), so every prompt token, needles included, is processed
+against quantized K/V. TurboQuant's first prefill chunk attends over fresh bf16. Separating the
+two in emulation (needle 8K, bf16 weights, 1600 values, change against emulated bf16):
+
+| | prefill attends over | decode attends over | cost |
+|---|---|---|---|
+| tq4, as served | bf16 | tq4 | 0.0 (19/19) |
+| tq4 | tq4 | tq4 | -0.7 (32/20, p=0.13) |
+| NVFP4 | bf16 | NVFP4 | **-1.8** (53/24, p=1e-3) |
+| NVFP4, as served | NVFP4 | NVFP4 | **-3.6** (75/18, p=2e-9) |
+| fp8, as served | fp8 | fp8 | +0.2 (14/17) |
+
+Moving NVFP4's prefill to fresh K/V halves its cost (p=0.013 between the two); the rest is the
+format. This is the one lever found that narrows the gap without slowing decode or costing
+memory. It is a FlashInfer-backend change (the only backend with NVFP4 KV), on both its
+FA2 and TRT-LLM-gen paths: a chunk with no cached prefix attends over fresh K/V, and a
+continuation merges the quantized prefix with the fresh chunk by LSE -- TurboQuant's own
+decomposition. (vLLM's tq4 needle figure, -0.8 rather than 0.0, is its second prefill chunk at
+this context reading the quantized cache.)
+
+**4over6 is SM100-only.** `nvfp4_4over6` (per-block choice of max/6 or max/4) is accepted by the
+config and listed by FlashInfer, but `supports_kv_cache_dtype` admits it only on SM100's
+TRT-LLM path ([flashinfer.py:788](../deps/vllm/vllm/v1/attention/backends/flashinfer.py#L788)); on
+SM80/90/120 the slot-mapping writer has no scale search, and the selector reports no backend.
+Its gain in emulation is ~8% of attention-output error -- not enough on its own to justify
+adding the search.
+
+## Speed: tq4 at depth
+
+A 135K-token session on Ornith-1.5-9B decoded at 15 tok/s under tq4 against fp8's 38 and
+NVFP4's 36, falling from 28 at 45K (RTX 3060). **Our slabbing is not involved**: it is in
+`_continuation_prefill_chunked`, prefill only. Decode is upstream's split-K Triton kernel, which
+launches one program per *query* head (`BLOCK_KV=4`, one warp), re-reading each KV head once per
+GQA member. vllm#68834 groups them -- one program per KV head -- and reports 34.3 -> 15.3 ms TPOT
+at 100K on an H200 (2.25x); it is stacked on #69273, both open and unreviewed, and #48235 (GQA-4
+only) closed that way. Measurement on our cards, and the cherry-pick, are pending.
+
+## Two bugs found on the way
+
+- **tq4 OOMed at 32K** in our slabbed continuation prefill: its fp32 merge partials (128 MiB
+  each at 8192 batched tokens) were never reserved, so they hit the hard utilization cap. Now
+  merged in place into workspace buffers priced at `max_num_batched_tokens`
+  (`deps/vllm`, `turboquant_attn.py`). The merge is bit-identical to the old form, and with the
+  KV block count pinned to the pre-fix 1650 an 8K run reproduces item-for-item; unpinned, the
+  larger reservation costs 61 blocks.
+- **Orphaned engines** in the KV harnesses: `os._exit` skipped teardown, and on 0.35 the
+  EngineCore outlived its parent holding the GPU. They now kill their children first.
+
+## For the appliance
+
+- fp8 is the safe default wherever 2x capacity is enough.
+- tq4 is the accurate 4-bit option; price its decode at depth until a grouped kernel lands.
+- NVFP4 is the fast 4-bit option at a retrieval cost of several points on this model, less
+  under weight quantization with boundary layers native. Scale calibration does not change that
+  on Qwen3-4B, but scales from the pipeline (or calibration traces beside the eval traces) are
+  still worth having for models whose K/V range is wider.
+
+## Reproducing
+
+Data: [docs/data/kv-formats/](data/kv-formats/) (`mx_*`/`n3_*` the grid, `*_prot` NVFP4 with
+protection, `stock*`/`full*` the cross-version check, `gen_needle_8k_*` the emulation).
+
+    export UTIL=0.90
+    SHOTS=42 MML=9216 tools/gsm8k_kv.py run Qwen/Qwen3-4B nvfp4 on 500 out.json fewshot
+    NEEDLES=16 SAME_KEY=1 tools/niah_kv.py run Qwen/Qwen3-4B nvfp4 on 100 out.json 8192
+    SKIP_SLIDING=0,1,34,35 ...        # NVFP4 with boundary layers native
+    cd tools/kvfmt && python needle_gen.py out.json 100 8192 bf16 nvfp4_all nvfp4_dec

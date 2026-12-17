@@ -10,7 +10,6 @@ the evidence lives in the note it links. When one becomes active, it moves to TO
 - `kvarn-accuracy` — Does KVarN actually match FP16 accuracy? A claim worth testing before relying on it. [docs/kvarn.md](docs/kvarn.md)
 - `qbench-noise-floor` — Self-noise-floor support for qbench's `vllm` engine, so served-path runs get a floor like the native ones. [docs/qbench.md](docs/qbench.md)
 - `mtp-turboquant` — Zero MTP draft acceptance under TurboQuant KV, and output that does not survive it. [docs/turboquant-kv.md](docs/turboquant-kv.md)
-- `kv-nvfp4` — 4-bit KV without TurboQuant's costs: NVFP4 KV on cards that support it. [docs/turboquant-kv.md](docs/turboquant-kv.md)
 - `transformers-backend` — Serving models vLLM does not implement: it works; what is left is offering the remaining half-patch upstream. [docs/transformers-backend.md](docs/transformers-backend.md)
 - `gemma4-e2b` — Quantizing gemma-4 E2B/E4B, tied and PLE-carrying. Shares ground with `engram-ple`. exllamav3 PR #527 adds partial support (open, 2026-11-07). [docs/embeddings.md](docs/embeddings.md)
 - `gguf-our-imatrix` — GGUF quantized from our calibration: is the gap to EXL3 the data, the allocation or the format? A measured per-tensor GGUF claims large gains on a 0.8B (2026-11-07). [docs/qbench.md](docs/qbench.md)
