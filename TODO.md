@@ -118,11 +118,13 @@ retrieval where tq4 is ~free; half of that is its prefill reading the quantized 
 
 **Unblocks:** a 4-bit default the appliance can pick on speed without giving up more retrieval than it must.
 
-**Candidate, in queue order:** (1) protection under weight quantization -- 0,1,34,35 halves the cost on 3bpw
-and does nothing on bf16; find the right set with `tools/kvfmt/needle_gen.py` (per-layer arms, no kernel
-work) before more grid time; (2) last in the 4-bit queue, after `tq-decode-slowdown`: prefill attending over
-fresh K/V in the FlashInfer backend (the only one with NVFP4 KV), both FA2 and TRT-LLM-gen paths -- emulation
-says it halves the retrieval cost at no decode or memory price. Scale provenance stays relevant for models
+**Candidate, in queue order:** (1) parked 2026-12-17: one native layer halves the cost on 3bpw but
+layers do not compose ({1}, {6}, {1,6}, {0,1,34,35} all equal), and the sensitive layers are invisible in
+the K/V; understand composition before using it, with a less chaotic ground truth (300 trials an arm)
+and the per-layer scan (`tools/kvfmt/layer_scan.py`, promising, not validated); (2) last in the 4-bit
+queue, after `tq-decode-slowdown`: prefill attending over fresh K/V in the FlashInfer backend (the only one
+with NVFP4 KV), both FA2 and TRT-LLM-gen paths -- emulation says it halves the retrieval cost at no decode
+or memory price. Scale provenance stays relevant for models
 with wider K/V range than Qwen3-4B (pipeline scales, or calibration traces beside eval traces); one model
 does not rule out a larger cost elsewhere. Evidence: [docs/kv-formats.md](docs/kv-formats.md).
 
