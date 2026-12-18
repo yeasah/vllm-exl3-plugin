@@ -112,9 +112,6 @@ RUN cd vllm-exl3-plugin \
     && git submodule update --init --recursive \
     && { (cd deps/exllamav3 && for p in $EXL3_EXT_INPUTS; do echo "$(git rev-parse -q --verify "HEAD:$p" || echo none) $p"; done \
           | diff $HOME/.exl3-ext-key -) || { echo "exllamav3's extension is stale for this commit; rebuild"; exit 1; }; } \
-    && pip install --no-cache-dir $(python -c 'import tomllib; print(" ".join( \
-        d for f, e in [("deps/exllamav3/pyproject.toml", "eval"), ("pyproject.toml", "quantization")] \
-        for d in tomllib.load(open(f, "rb"))["project"]["optional-dependencies"][e]))') \
     && git log --oneline -1
 
 # torch's libc10_cuda.so rebuilt with the fix for pytorch#196258 (expandable segments unmap
