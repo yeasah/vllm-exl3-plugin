@@ -21,7 +21,7 @@ switches to the multi-needle retrieve-all form -- K facts at random depths, list
 them all -- which is harder in the way that matters (recall of *every* distant
 span, not one) and scores per needle, so N trials yield N*K paired outcomes.
 
-Env: UTIL (gpu_memory_utilization), SKIP_SLIDING, NEEDLES (default 1).
+Env: UTIL (gpu_memory_utilization), SKIP_SLIDING, NEEDLES (default 1), SEED (trial draw).
 MML is set from CTX_TOKENS.
 """
 
@@ -79,7 +79,7 @@ def run(model, kv, boundary, n, outp, ctx):
     # discrimination rather than recall -- distinct keys are trivially separable
     # and saturate (200/200 at k=8), which is the failure this replaces.
     same = bool(int(os.environ.get("SAME_KEY", 0)))
-    rng = random.Random(20260830)
+    rng = random.Random(int(os.environ.get("SEED", 20260830)))
     prompts, golds, depths = [], [], []
     for _ in range(n):
         one = rng.choice(KEYS)

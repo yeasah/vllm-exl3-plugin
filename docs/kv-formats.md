@@ -68,54 +68,45 @@ stock boundary protection (layers 0,1,34,35 native); NVFP4 and fp8 with none.
 - **tq4 holds retrieval**; its GSM8K cost is real at short context on bf16 (full 1319: -2.8 to
   -3.2, p~0.001) and small elsewhere.
 - **NVFP4 costs 2.6-6.4 on retrieval**, worst exactly where tq4 is free.
-- **Protection helps NVFP4 only under weight quantization.** On bf16 protected vs unprotected
-  is a coin flip in every cell (largest 139/161, p=0.2); on 3bpw it roughly halves the cost and
-  is significant on needle 8K (58/109, p=1e-4). Which layers, and why, is the next section.
+- **Protection buys NVFP4 little.** On bf16 protected vs unprotected is a coin flip in every cell;
+  on 3bpw a replicate puts {0,1} at ~1.6 points (next section). **Every cell is one draw** with
+  ~+-1.5 points of chaos; trust signs and sizes across cells, not single cells.
 
-## NVFP4 layer protection: a single layer buys half, and it does not compose (parked)
+## NVFP4 layer protection: a modest gain, and a pattern that was a lucky baseline
 
-Needle 8K on 3bpw weights, NVFP4, each arm a different native-layer set (1600 values; change
-against `auto`, and lost/gained against unprotected NVFP4):
+**First read, withdrawn.** Needle 8K on 3bpw with different native-layer sets looked as if any one
+"sensitive" layer (1, or 6) recovered half of NVFP4's cost and layers did not compose ({1}, {6},
+{0,1}, {1,6} and {0,1,34,35} all -2.9 to -3.9 against -6.4 unprotected, p=1e-3 to 1e-5), with
+anomalies -- eight native layers scoring worse than four, bf16's {24} worse than none. Every one of
+those comparisons was made against the same unprotected arm.
 
-| native | cost | vs unprotected |
+**A replicate on a fresh trial draw** (`SEED=20261217`, new items) settles it:
+
+| 3bpw, needle 8K | original draw | replicate |
 |---|---|---|
-| none | -6.4 | |
-| {35} | -6.6 | 82/79, p=0.9 |
-| {34} / {0} | -5.4 / -5.3 | p=0.2 each |
-| {34,35} | -4.6 | 46/75, p=0.01 |
-| {0-3, 32-35} | -4.8 | 92/118, p=0.08 |
-| {1} | -3.6 | 70/115, p=1e-3 |
-| {6} | -3.4 | 56/105, p=1e-4 |
-| {1,6} | -3.9 | 68/108, p=3e-3 |
-| {0,1,34,35} | -3.2 | 58/109, p=1e-4 |
-| {0,1} | -2.9 | 61/118, p=2e-5 |
+| NVFP4, none | -6.4 | **-3.5** |
+| NVFP4, {1} | -3.6 | -2.8 (64/75 against none, p=0.4) |
+| NVFP4, {0,1} | -2.9 | -1.9 (55/80, p=0.04) |
 
-**Protecting any one sensitive layer recovers about half the cost, and more do not add.** {1},
-{6}, {0,1}, {1,6} and {0,1,34,35} are indistinguishable from each other ({1,6} against {1}:
-79/74). That is not what per-layer damage summing to a total would produce, and nothing here
-explains it yet. Until it is understood, "protect one layer" is a finding, not a recipe.
+The unprotected arm moved 2.9 points between draws. **Greedy decoding is deterministic, so rerunning
+an arm proves nothing, yet any change flips ~150 of 1600 items: one arm carries roughly +-1.5 points
+of chaos, and every comparison against it inherits its draw.** Against a sane baseline, protection
+is an ordinary effect: {0,1} buys ~1.6 points, {1} alone is not distinguishable. Before building on
+any effect under ~3 points here, replicate the arms on a new draw.
 
-**The sensitive layers are not visible in the K/V.** Captured from vLLM as served
-([tools/kvfmt/layer_stats.py](../tools/kvfmt/layer_stats.py)), 3bpw and bf16 K/V are nearly
-identical layer by layer -- range, outlier dominance, NVFP4 error, attention-output error
-(layer 1: 0.199 in both) -- and neither layer 1 nor layer 6 stands out. Weight quantization
-changes how the model responds to the same KV error, not the error. Sensitivity has to be
-measured by perturbing, per checkpoint; the same is likely true of tq4's layer 0, which rests
-on few models.
+What else stands from the first pass:
 
-**A fast per-layer scan, promising but unvalidated**
-([tools/kvfmt/layer_scan.py](../tools/kvfmt/layer_scan.py)): one in-process engine, one layer's
-K/V fake-quantized at a time, answer-token NLL change on teacher-forced needle trials (~15 min
-per checkpoint; an unquantized rerun is bit-identical, so its floor is zero). On 3bpw it ranked
-layer 1 first and 6 second -- 6 was in no tested set and was then confirmed in generation -- and
-1 > 0 > 34 > 35 as the sweep found. On bf16 its top pick, layer 24, did not help ({24}: -3.9
-against -2.6, 49/28, p=0.02 -- protection cannot make a cache worse, so that is the instrument's
-chaos, the second time a larger set scored worse). Greedy generation flips ~150 of 1600 items on
-any change, so ~1.5 points is its practical resolution, and that, not the scan, now limits
-validation: 300 trials an arm would halve it.
-
-This is the kind of per-checkpoint fact the quant pipeline could measure and publish beside KV
-scales -- once composition is understood.
+- **K/V statistics do not change under weight quantization** -- range, outlier dominance, NVFP4
+  error, attention-output error are nearly identical for 3bpw and bf16 layer by layer
+  ([tools/kvfmt/layer_stats.py](../tools/kvfmt/layer_stats.py)).
+- **The per-layer scan** ([tools/kvfmt/layer_scan.py](../tools/kvfmt/layer_scan.py)) is unvalidated:
+  its layer 1 and 6 "hits" were confirmed against the outlier baseline.
+- **A bf16 prefill barely helps on 3bpw.** Emulated in vLLM on an unquantized cache
+  ([tools/kvfmt/niah_emul.py](../tools/kvfmt/niah_emul.py); MODE=post rewrites the slots a step wrote,
+  after attention, and is checked bit-exact against `nvfp4(K/V)`): -4.6 -> -4.1 unprotected (82/90,
+  p=0.6), -4.3 -> -3.2 with {1} (p=0.2), against half the gap on bf16 weights in transformers. Its
+  quantized-prefill control scored -4.6 against real vLLM's -6.4 on the original draw (p=0.03) --
+  consistent with that arm's luck rather than an extra cost in vLLM's path, given the replicate.
 
 ## Why NVFP4 costs what it does
 
@@ -217,16 +208,16 @@ depth.
 - fp8 is the safe default wherever 2x capacity is enough.
 - tq4 is the accurate 4-bit option; its decode is ~0.8x fp8 at any depth with the grouped kernel
   (vllm#68834), and falls to ~0.5x by 128K without it.
-- NVFP4 is the fast 4-bit option at a retrieval cost of several points on this model. Under
-  weight quantization one native layer roughly halves that, but which layer varies and why it
-  does not compose is open, so do not ship a protection set yet. Scale calibration does not change that
+- NVFP4 is the fast 4-bit option at a retrieval cost of roughly 2.5-5 points on this model
+  (bf16 and 3bpw weights). Keeping layers 0 and 1 native buys about 1.6 of that under weight
+  quantization at ~2/36 of the KV bytes' savings; nothing larger was found. Scale calibration does not change that
   on Qwen3-4B, but scales from the pipeline (or calibration traces beside the eval traces) are
   still worth having for models whose K/V range is wider.
 
 ## Reproducing
 
 Data: [docs/data/kv-formats/](data/kv-formats/) (`mx_*`/`n3_*` the grid, `*_prot` and `ps_*` NVFP4
-with protection, `layer_*` the K/V statistics and the per-layer scan, `stock*`/`full*` the cross-version check, `gen_needle_8k_*` the emulation).
+with protection, `rep_*` the replicate draw, `em_*` the in-vLLM emulation, `layer_*` the K/V statistics and the per-layer scan, `stock*`/`full*` the cross-version check, `gen_needle_8k_*` the emulation).
 
     export UTIL=0.90
     SHOTS=42 MML=9216 tools/gsm8k_kv.py run Qwen/Qwen3-4B nvfp4 on 500 out.json fewshot

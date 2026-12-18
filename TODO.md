@@ -116,15 +116,14 @@ place our slabbing could still owe something. Evidence: [docs/kv-formats.md](doc
 ## `kv-nvfp4` — NVFP4 KV: which layers to protect, and a prefill that does not read its own quantization
 
 **Outcome:** NVFP4 as good a "fast, less accurate" 4-bit option as it can be made, with its cost stated per
-configuration for the appliance. Characterized on Qwen3-4B (2026-12-17): free-of-scales, 2.6-6.4 points on
-retrieval where tq4 is ~free; half of that is its prefill reading the quantized cache, not the format.
+configuration for the appliance. Characterized on Qwen3-4B (2026-12-17): scales don't matter, ~2.5-5 points on
+retrieval where tq4 is ~free; on bf16 weights half of that is its prefill reading the quantized cache, on
+3bpw a bf16 prefill buys little.
 
 **Unblocks:** a 4-bit default the appliance can pick on speed without giving up more retrieval than it must.
 
-**Candidate, in queue order:** (1) parked 2026-12-17: one native layer halves the cost on 3bpw but
-layers do not compose ({1}, {6}, {1,6}, {0,1,34,35} all equal), and the sensitive layers are invisible in
-the K/V; understand composition before using it, with a less chaotic ground truth (300 trials an arm)
-and the per-layer scan (`tools/kvfmt/layer_scan.py`, promising, not validated); (2) last in the 4-bit
+**Candidate, in queue order:** (1) settled 2026-12-17: protection is a modest ~1.6 points for {0,1} on 3bpw;
+the "single sensitive layer" pattern was one lucky baseline arm, gone on a replicate draw; (2) last in the 4-bit
 queue, after `tq-decode-slowdown`: prefill attending over fresh K/V in the FlashInfer backend (the only one
 with NVFP4 KV), both FA2 and TRT-LLM-gen paths -- emulation says it halves the retrieval cost at no decode
 or memory price. Scale provenance stays relevant for models

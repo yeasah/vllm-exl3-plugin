@@ -147,7 +147,7 @@ def config_env():
     """The knobs a result has to be labelled with to be comparable."""
     return {
         k: os.environ[k]
-        for k in ("MML", "UTIL", "SHOTS", "MAXBATCH", "SLABMIB", "NOPREFIX", "NEEDLES")
+        for k in ("MML", "UTIL", "SHOTS", "MAXBATCH", "SLABMIB", "NOPREFIX", "NEEDLES", "SEED")
         if os.environ.get(k)
     }
 
