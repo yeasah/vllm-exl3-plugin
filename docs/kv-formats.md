@@ -169,29 +169,54 @@ adding the search.
 
 ## Speed: tq4 at depth
 
-A 135K-token session on Ornith-1.5-9B decoded at 15 tok/s under tq4 against fp8's 38 and
-NVFP4's 36, falling from 28 at 45K (RTX 3060). **Our slabbing is not involved**: it is in
-`_continuation_prefill_chunked`, prefill only. Decode is upstream's split-K Triton kernel, which
-launches one program per *query* head (`BLOCK_KV=4`, one warp), re-reading each KV head once per
-GQA member. vllm#68834 groups them -- one program per KV head -- and reports 34.3 -> 15.3 ms TPOT
-at 100K on an H200 (2.25x); it is stacked on #69273, both open and unreviewed, and #48235 (GQA-4
-only) closed that way. Measurement on our cards, and the cherry-pick, are pending.
+Ornith-1.5-9B 4.00bpw (8 full-attention layers, 16 query / 4 KV heads, head_dim 256), one RTX 5060
+Ti, CUDA graphs on, decode tok/s after a cached prefix ([tools/kvfmt/decode_depth.py](../tools/kvfmt/decode_depth.py)):
 
-## Two bugs found on the way
+| | 4K | 16K | 32K | 64K | 128K |
+|---|---|---|---|---|---|
+| bf16 (`auto`) | 70.8 | 64.8 | 57.9 | 50.2 | 40.0 |
+| fp8 | 66.4 | 69.3 | 65.6 | 59.0 | 48.3 |
+| NVFP4 | 70.4 | 62.9 | 67.5 | 62.5 | 53.3 |
+| tq4 | 57.1 | 50.3 | 43.4 | 34.1 | **23.9** |
+| tq4 + vllm#69273 + #68834 | 58.4 | 55.1 | 51.4 | 45.2 | **36.6** |
+
+**Our slabbing is not involved**: it is prefill-only. Decode is upstream's split-K Triton kernel,
+which launches one program per *query* head and re-reads each KV head once per GQA member.
+vllm#68834 (stacked on #69273, both open and unreviewed; #48235, GQA-4 only, closed that way)
+runs one program per KV head: **1.53x at 128K**, and tq4 goes from 49% of fp8 at 128K to 76%,
+flat from 16K on. It passes the TurboQuant tests on SM120 (159) and costs nothing measurable on
+the needle probe (8K, against tq4 without it: bf16 16/25, p=0.21; 3bpw 36/26, p=0.25).
+
+**What is left is two separate costs.** A fixed ~2 ms/token present at 4K (17.1 vs 15.1 ms
+against fp8; ~250 us per attention layer per step: the store, launches, the split reduction --
+not the cache read). And a slope still ~1.8x fp8's (+10.2 ms per 124K tokens against +5.6),
+about bf16's, though tq4 reads half fp8's bytes: the grouped kernel is still compute-bound, so a
+bandwidth-bound one would have roughly 3x more to give on the slope. That is kernel work, not
+a cherry-pick. For the appliance: with the cherry-pick, price tq4 decode at ~0.8x fp8 at any
+depth.
+
+## Three bugs found on the way
 
 - **tq4 OOMed at 32K** in our slabbed continuation prefill: its fp32 merge partials (128 MiB
   each at 8192 batched tokens) were never reserved, so they hit the hard utilization cap. Now
   merged in place into workspace buffers priced at `max_num_batched_tokens`
   (`deps/vllm`, `turboquant_attn.py`). The merge is bit-identical to the old form, and with the
   KV block count pinned to the pre-fix 1650 an 8K run reproduces item-for-item; unpinned, the
-  larger reservation costs 61 blocks.
+  larger reservation costs 61 blocks. **It exposed a third:** a 16K tq4 prefill on Ornith-1.5-9B
+  then OOMed in the trellis embedding's unpack. The hard-capped budget kept only the bare measured
+  transient, so torch's cap sat right above allocation; the old per-call buffers had inflated the
+  reservation growth by 0.14 GiB, and that accidental slack had been covering 83 MiB of fragments
+  plus 32 MiB a GDN layer leaves behind at CUDA graph capture. The capped budget now keeps the
+  same margin as the device bound (`deps/vllm` 96e2610d3d): 470 KV blocks became 428 there, and
+  the prefill runs. What that margin costs in general is open (`kv-budget-margin`).
 - **Orphaned engines** in the KV harnesses: `os._exit` skipped teardown, and on 0.35 the
   EngineCore outlived its parent holding the GPU. They now kill their children first.
 
 ## For the appliance
 
 - fp8 is the safe default wherever 2x capacity is enough.
-- tq4 is the accurate 4-bit option; price its decode at depth until a grouped kernel lands.
+- tq4 is the accurate 4-bit option; its decode is ~0.8x fp8 at any depth with the grouped kernel
+  (vllm#68834), and falls to ~0.5x by 128K without it.
 - NVFP4 is the fast 4-bit option at a retrieval cost of several points on this model. Under
   weight quantization one native layer roughly halves that, but which layer varies and why it
   does not compose is open, so do not ship a protection set yet. Scale calibration does not change that

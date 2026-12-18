@@ -64,8 +64,11 @@ a hard cap"). Recipes that set a fraction below 1.0 move with it.
 
 **Left:** (1) the general workspace hook for backends beyond TurboQuant, FlashInfer first (0.385 GiB it does not
 declare, and it is the default); (2) non-torch growth after sizing (JIT loading, late cudaMalloc), which torch's cap
-cannot see -- measure how much it is before deciding whether it needs a reserve of its own. Out of scope:
-request-shaped allocations, which are admission control.
+cannot see -- measure how much it is before deciding whether it needs a reserve of its own; (3) what the capped
+budget's margin costs (since 96e2610d3d it keeps `max(floor, 0.5 x peak)` like the device bound -- 0.67 GiB, 9% of
+the KV cache, on Ornith-1.5-9B tq4 with a 1.33 GiB trellis-embedding peak): survey it across served configs, and if
+it is mostly waste, size the transient in reserved rather than allocated terms so the margin can shrink. Out of
+scope: request-shaped allocations, which are admission control.
 
 ## `bench-gaps` — What the bump gate still cannot see
 
@@ -593,6 +596,7 @@ moves the old `eval_swe.json` aside: eval-traces reuses a trace that exists.
 
 *One line each, newest first. Prune to ~10 when appending; the cut of 2026-11-05 exceeds that for one window, so stale references still land.*
 
+- `tq-embed-transient-oom` — closed 2026-12-17: the capped budget kept no margin for torch's fragmentation, so a 16K tq4 prefill overran it by 20 MiB once 319a20d773 removed the accidental slack; fixed by keeping the margin under the cap (96e2610d3d); see [docs/kv-formats.md](docs/kv-formats.md) "Three bugs".
 - `exl3-dev-bump` — closed 2026-11-25: the fork carries upstream dev (2d79ab55); bench exact but the known near-tie, plugin tests green, scaled_hessian pinned off and moved to `exl3-1.6.4-defaults`; see [docs/upstream.md](docs/upstream.md) "What the dev merge cost".
 
 - `multi-draw` — closed 2026-11-15: a draw's swe rank does not transfer across disjoint session sets (winners land at the other trace's mean), so there is no draw to select; `quantize --draws` and `probe.py` remain for yardsticks and the YAQA/recipe gate; reopen only with a much larger kept-reasoning selection trace; see [docs/calibration.md](docs/calibration.md) "A draw's swe rank does not transfer".
