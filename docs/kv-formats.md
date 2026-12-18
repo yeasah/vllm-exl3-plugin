@@ -13,7 +13,7 @@ Open work: `kv-nvfp4` and `tq-decode-slowdown` in [TODO.md](../TODO.md).*
 |---|---|---|---|---|
 | fp8 (scale 1.0) | 2x | none detected | fast | most backends |
 | tq4, boundary layers native | ~3.8x | 0 to -1 on retrieval, -0.4 to -3 on GSM8K | **slows with context** (see below) | TurboQuant backend; no sliding window without our fix, no FA3 |
-| NVFP4 (scale 1.0) | ~3.6x | **-2.6 to -6.4 on retrieval**, -2 to -6 on GSM8K | fast | FlashInfer only; SM80/90/120 via its FA2 kernels, SM100 via TRT-LLM-gen |
+| NVFP4 (scale 1.0) | ~3.6x | **~2.5-5 on retrieval** (single draws to -6.4), -2 to -6 on GSM8K | fast | FlashInfer only; SM80/90/120 via its FA2 kernels, SM100 via TRT-LLM-gen |
 
 That is a genuine fast-less-accurate / slow-more-accurate pair, and roughly half of NVFP4's gap
 is not the format (below). One model, two tasks: read the signs and rough sizes, not the
@@ -144,7 +144,8 @@ two in emulation (needle 8K, bf16 weights, 1600 values, change against emulated 
 | fp8, as served | fp8 | fp8 | +0.2 (14/17) |
 
 Moving NVFP4's prefill to fresh K/V halves its cost (p=0.013 between the two); the rest is the
-format. This is the one lever found that narrows the gap without slowing decode or costing
+format. **One draw, and on 3bpw weights the same change bought little** (protection section) --
+replicate on a new `SEED` before building it. This is the one lever found that narrows the gap without slowing decode or costing
 memory. It is a FlashInfer-backend change (the only backend with NVFP4 KV), on both its
 FA2 and TRT-LLM-gen paths: a chunk with no cached prefix attends over fresh K/V, and a
 continuation merges the quantized prefix with the fresh chunk by LSE -- TurboQuant's own

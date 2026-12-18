@@ -126,7 +126,7 @@ retrieval where tq4 is ~free; on bf16 weights half of that is its prefill readin
 the "single sensitive layer" pattern was one lucky baseline arm, gone on a replicate draw; (2) last in the 4-bit
 queue, after `tq-decode-slowdown`: prefill attending over fresh K/V in the FlashInfer backend (the only one
 with NVFP4 KV), both FA2 and TRT-LLM-gen paths -- emulation says it halves the retrieval cost at no decode
-or memory price. Scale provenance stays relevant for models
+or memory price; one draw on bf16 weights, little on 3bpw -- replicate first. Scale provenance stays relevant for models
 with wider K/V range than Qwen3-4B (pipeline scales, or calibration traces beside eval traces); one model
 does not rule out a larger cost elsewhere. Evidence: [docs/kv-formats.md](docs/kv-formats.md).
 
