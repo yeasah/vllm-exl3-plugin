@@ -19,28 +19,28 @@
   "gpu": "NVIDIA GeForce RTX 5060 Ti",
   "gpu_count": 2,
   "capability": "12.0",
-  "vllm_reported": "0.35.1.dev23+gd80ef088d",
-  "pkg.digest": "7b13c542a0b4",
-  "pkg.count": 331,
-  "pkg.transformers": "5.19.0",
+  "vllm_reported": "0.35.1.dev26+g05344f95f",
+  "pkg.digest": "48e0a15709e3",
+  "pkg.count": 242,
+  "pkg.transformers": "5.25.1",
   "pkg.compressed-tensors": "0.20.1",
   "src.plugin": {
-   "describe": "d3d5e74",
-   "head": "d3d5e74465",
+   "describe": "bd80fde",
+   "head": "bd80fdedf9",
    "dirty_files": 0,
    "diff_sha": null,
    "untracked": 0
   },
   "src.vllm": {
-   "describe": "v0.35.0-23-gd80ef088d9",
-   "head": "d80ef088d9",
+   "describe": "v0.35.0-31-g2cb16792e2",
+   "head": "2cb16792e2",
    "dirty_files": 0,
    "diff_sha": null,
    "untracked": 0
   },
   "src.exllamav3": {
-   "describe": "v1.6.7-147-g9dc3cc5a",
-   "head": "9dc3cc5a90",
+   "describe": "v1.6.7-149-gf2fcd7e5",
+   "head": "f2fcd7e5ec",
    "dirty_files": 0,
    "diff_sha": null,
    "untracked": 0
@@ -52,48 +52,48 @@
  "caches": {
   "exllamav3_autotune": {
    "kind": "selection",
-   "path": "/tmp/tmpjp3f2pji/caches/exllamav3_autotune",
+   "path": "/tmp/tmptbgjcn2j/caches/exllamav3_autotune",
    "from_env": true,
    "exists": true,
    "files": 1,
-   "bytes": 17904,
-   "mtime": 1796774991
+   "bytes": 17936,
+   "mtime": 1797698986
   },
   "vllm": {
    "kind": "compilation+selection",
-   "path": "/tmp/tmpjp3f2pji/caches/vllm",
-   "from_env": true,
-   "exists": true,
-   "files": 24,
-   "bytes": 7291894,
-   "mtime": 1796775015
-  },
-  "triton": {
-   "kind": "compilation",
-   "path": "/tmp/tmpjp3f2pji/caches/triton",
-   "from_env": true,
-   "exists": true,
-   "files": 1913,
-   "bytes": 73682194,
-   "mtime": 1796775015
-  },
-  "flashinfer": {
-   "kind": "compilation",
-   "path": "/tmp/tmpjp3f2pji/caches/flashinfer",
+   "path": "/tmp/tmptbgjcn2j/caches/vllm",
    "from_env": true,
    "exists": true,
    "files": 14,
-   "bytes": 7641499,
-   "mtime": 1796775055
+   "bytes": 5803924,
+   "mtime": 1797699005
+  },
+  "triton": {
+   "kind": "compilation",
+   "path": "/tmp/tmptbgjcn2j/caches/triton",
+   "from_env": true,
+   "exists": true,
+   "files": 705,
+   "bytes": 20993404,
+   "mtime": 1797699004
+  },
+  "flashinfer": {
+   "kind": "compilation",
+   "path": "/tmp/tmptbgjcn2j/caches/flashinfer",
+   "from_env": true,
+   "exists": true,
+   "files": 1,
+   "bytes": 6104,
+   "mtime": 1797699039
   }
  },
  "hardware": {
   "gpu": [
    {
-    "temperature.gpu": "43",
+    "temperature.gpu": "46",
     "clocks.sm": "2595 MHz",
     "clocks.mem": "14001 MHz",
-    "power.draw": "24.12 W",
+    "power.draw": "24.78 W",
     "utilization.gpu": "0 %",
     "memory.used": "4 MiB",
     "pstate": "P0",
@@ -102,10 +102,10 @@
     "fan.speed": "0 %"
    },
    {
-    "temperature.gpu": "37",
+    "temperature.gpu": "42",
     "clocks.sm": "2595 MHz",
     "clocks.mem": "14001 MHz",
-    "power.draw": "25.02 W",
+    "power.draw": "25.52 W",
     "utilization.gpu": "0 %",
     "memory.used": "4 MiB",
     "pstate": "P0",

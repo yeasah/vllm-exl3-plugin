@@ -15,28 +15,28 @@
   "gpu": "NVIDIA GeForce RTX 5060 Ti",
   "gpu_count": 2,
   "capability": "12.0",
-  "vllm_reported": "0.35.1.dev23+gd80ef088d",
-  "pkg.digest": "7b13c542a0b4",
-  "pkg.count": 331,
-  "pkg.transformers": "5.19.0",
+  "vllm_reported": "0.35.1.dev26+g05344f95f",
+  "pkg.digest": "48e0a15709e3",
+  "pkg.count": 242,
+  "pkg.transformers": "5.25.1",
   "pkg.compressed-tensors": "0.20.1",
   "src.plugin": {
-   "describe": "d3d5e74",
-   "head": "d3d5e74465",
+   "describe": "bd80fde",
+   "head": "bd80fdedf9",
    "dirty_files": 0,
    "diff_sha": null,
    "untracked": 0
   },
   "src.vllm": {
-   "describe": "v0.35.0-23-gd80ef088d9",
-   "head": "d80ef088d9",
+   "describe": "v0.35.0-31-g2cb16792e2",
+   "head": "2cb16792e2",
    "dirty_files": 0,
    "diff_sha": null,
    "untracked": 0
   },
   "src.exllamav3": {
-   "describe": "v1.6.7-147-g9dc3cc5a",
-   "head": "9dc3cc5a90",
+   "describe": "v1.6.7-149-gf2fcd7e5",
+   "head": "f2fcd7e5ec",
    "dirty_files": 0,
    "diff_sha": null,
    "untracked": 0
@@ -48,63 +48,63 @@
  "caches": {
   "exllamav3_autotune": {
    "kind": "selection",
-   "path": "/tmp/tmpjp3f2pji/caches/exllamav3_autotune",
+   "path": "/tmp/tmptbgjcn2j/caches/exllamav3_autotune",
    "from_env": true,
    "exists": true,
    "files": 1,
-   "bytes": 17904,
-   "mtime": 1796775274
+   "bytes": 17936,
+   "mtime": 1797699249
   },
   "vllm": {
    "kind": "compilation+selection",
-   "path": "/tmp/tmpjp3f2pji/caches/vllm",
+   "path": "/tmp/tmptbgjcn2j/caches/vllm",
    "from_env": true,
    "exists": true,
-   "files": 24,
-   "bytes": 7291894,
-   "mtime": 1796775015
+   "files": 15,
+   "bytes": 5804962,
+   "mtime": 1797699166
   },
   "triton": {
    "kind": "compilation",
-   "path": "/tmp/tmpjp3f2pji/caches/triton",
+   "path": "/tmp/tmptbgjcn2j/caches/triton",
    "from_env": true,
    "exists": true,
-   "files": 2081,
-   "bytes": 78039865,
-   "mtime": 1796775301
+   "files": 1009,
+   "bytes": 33808470,
+   "mtime": 1797699272
   },
   "flashinfer": {
    "kind": "compilation",
-   "path": "/tmp/tmpjp3f2pji/caches/flashinfer",
+   "path": "/tmp/tmptbgjcn2j/caches/flashinfer",
    "from_env": true,
    "exists": true,
-   "files": 19,
-   "bytes": 8779347,
-   "mtime": 1796775337
+   "files": 11,
+   "bytes": 2105837,
+   "mtime": 1797699301
   }
  },
  "hardware": {
   "gpu": [
    {
-    "temperature.gpu": "46",
-    "clocks.sm": "367 MHz",
+    "temperature.gpu": "48",
+    "clocks.sm": "450 MHz",
     "clocks.mem": "7001 MHz",
-    "power.draw": "11.79 W",
+    "power.draw": "13.65 W",
     "utilization.gpu": "0 %",
     "memory.used": "4 MiB",
-    "pstate": "P5",
+    "pstate": "P3",
     "clocks_throttle_reasons.active": "0x0000000000000000",
     "persistence_mode": "Enabled",
     "fan.speed": "0 %"
    },
    {
-    "temperature.gpu": "40",
-    "clocks.sm": "285 MHz",
-    "clocks.mem": "810 MHz",
-    "power.draw": "12.85 W",
+    "temperature.gpu": "43",
+    "clocks.sm": "330 MHz",
+    "clocks.mem": "7001 MHz",
+    "power.draw": "13.12 W",
     "utilization.gpu": "0 %",
     "memory.used": "4 MiB",
-    "pstate": "P5",
+    "pstate": "P3",
     "clocks_throttle_reasons.active": "0x0000000000000000",
     "persistence_mode": "Enabled",
     "fan.speed": "0 %"
