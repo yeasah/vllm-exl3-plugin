@@ -237,7 +237,7 @@ longer categorically unvalidated, and the autotune cache survives eight concurre
 writers.
 
 **What remains:** TP=3, 5, 6, 7 (needs a box with those card counts); a second
-checkpoint at TP=8 (needs a download — nothing on hand clears preflight); expert
+checkpoint at TP=8 (since the vocabulary padding, Muse-Glimmer and Qwen3.5/3.8 clear the head; tack it onto the next 8-GPU box job); expert
 parallelism (a kernel development gap, not a hardware-coverage one); and the Laguna
 TP=4 `exl3_mgemm` performance bug. That last one is narrowed to two exact kernel
 instantiations with both autotuners ruled out; closing it needs someone reading
