@@ -48,6 +48,46 @@ def test_embedding_keeps_what_the_model_passed(monkeypatch):
     assert Embedding(100, 8, 64, quant_method=object()).quant_config is None, "a preselected method wins"
 
 
+def _padded_embedding_class():
+    class Embedding:
+        def __init__(self, num_embeddings, embedding_dim, params_dtype=None, org_num_embeddings=None,
+                     padding_size=64, quant_config=None, prefix="", *, disable_tp=False, quant_method=None,
+                     parallel_group=None):
+            self.padding_size = padding_size
+
+    stock_compat._embedding_quant_config_default(Embedding)
+    stock_compat._exl3_vocab_padding(Embedding)
+    return Embedding
+
+
+@pytest.mark.parametrize("ambient, tp_size, kwargs, wanted", [
+    (_Exl3Config(), 2, {}, 256),                                   # each rank's share is whole 128-wide blocks
+    (_Exl3Config(), 8, {}, 1024),
+    (_Exl3Config(), 4, {"padding_size": 96}, 1536),                # a model's own padding is kept, as a factor
+    (_Exl3Config(), 1, {}, 64),
+    (_Exl3Config(), 2, {"disable_tp": True}, 64),                  # replicated: nothing splits
+    (_Exl3Config(), 2, {"parallel_group": types.SimpleNamespace(world_size=4)}, 512),
+    (_OtherConfig(), 2, {}, 64),
+    (None, 2, {}, 64),
+])
+def test_vocab_padding_keeps_shards_on_hadamard_blocks_only_under_exl3(monkeypatch, ambient, tp_size, kwargs, wanted):
+    import vllm.config
+    import vllm.distributed
+
+    monkeypatch.setattr(vllm.config, "get_current_vllm_config", lambda: types.SimpleNamespace(quant_config=ambient))
+    monkeypatch.setattr(vllm.distributed, "get_tensor_model_parallel_world_size", lambda: tp_size)
+    assert _padded_embedding_class()(202048, 8, **kwargs).padding_size == wanted
+
+
+def test_vocab_padding_follows_a_config_the_model_passed(monkeypatch):
+    import vllm.config
+    import vllm.distributed
+
+    monkeypatch.setattr(vllm.config, "get_current_vllm_config", lambda: types.SimpleNamespace(quant_config=None))
+    monkeypatch.setattr(vllm.distributed, "get_tensor_model_parallel_world_size", lambda: 2)
+    assert _padded_embedding_class()(202048, 8, quant_config=_Exl3Config()).padding_size == 256
+
+
 def _param():
     # built without __init__, which asks for the TP rank: the patches only test the type
     return EXL3Parameter.__new__(EXL3Parameter)
@@ -111,6 +151,11 @@ def test_patches_wrap_once():
     first = Replicated.weight_loader
     stock_compat._replicated_linear_loading(Replicated)
     assert Replicated.weight_loader is first
+    Embedding = _padded_embedding_class()
+    first = Embedding.__init__
+    stock_compat._embedding_quant_config_default(Embedding)
+    stock_compat._exl3_vocab_padding(Embedding)
+    assert Embedding.__init__ is first
 
 
 def test_fused_shards_check_the_shard_id_as_the_running_vllm_spells_it(monkeypatch):

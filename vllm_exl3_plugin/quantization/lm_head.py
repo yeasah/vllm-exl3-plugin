@@ -39,10 +39,24 @@ def _lm_head_weight_loader(param: EXL3Parameter, loaded_weight: torch.Tensor) ->
     Under tensor parallelism this also takes the rank's slice of the vocabulary,
     which is an output-dimension (column) split like any other -- `svh` and the
     trellis sliced, `suh` replicated.
+
+    The plugin pads the vocabulary so every slice is whole Hadamard blocks
+    (`format.vocab_padding`), which can carry the last rank's slice past the
+    stored head. The missing blocks are filled with zeros: `svh` is applied
+    after everything else (`tp.py`), so a zero `svh` makes those outputs exactly
+    zero whatever the trellis decodes to, and they lie past the real vocabulary,
+    where `apply()` trims anyway.
     """
-    param.store(
-        param._take_column(loaded_weight, param.column_shard_size, param.tp_rank)
-    )
+    t = param._take_column(loaded_weight, param.column_shard_size, param.tp_rank)
+    if param.tp_size > 1 and param.role == tp.ROLE_TRELLIS:
+        short = param.column_shard_size // format.TILE - t.shape[1]
+        if short > 0:
+            t = torch.nn.functional.pad(t, (0, 0, 0, short))
+    elif param.tp_size > 1 and param.role == tp.ROLE_SVH:
+        short = param.column_shard_size - t.shape[0]
+        if short > 0:
+            t = torch.nn.functional.pad(t, (0, short))
+    param.store(t)
 
 
 class EXL3LMHeadMethod(EXL3LinearMethod):

@@ -191,7 +191,7 @@ def preflight(shapes: dict[str, list[int]], degrees=DEFAULT_DEGREES, config: dic
             try:
                 kv = c.get("num_key_value_heads")
                 if generic.endswith("lm_head"):
-                    format.check_vocab_split(format.vllm_vocab_width(size), tp)
+                    format.check_vocab_split(format.vllm_vocab_width(size, tp), tp)
                     kind = "even"
                 elif KV_PROJ.search(generic) and isinstance(kv, int) and tp >= kv and size % kv == 0:
                     if tp % kv:

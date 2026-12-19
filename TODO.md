@@ -246,25 +246,6 @@ parameters, not more GPU time.
 
 → [docs/tensor-parallel.md](docs/tensor-parallel.md)
 
-## `tp-vocab-alignment` — A quantized head whose vocabulary does not split into whole blocks
-
-**Outcome:** a quantized `lm_head` (and the tied embedding served from it) runs vocab-parallel
-at any TP degree. Today a rank's slice has to be a whole number of 128-wide Hadamard blocks, so
-the plugin refuses at load whenever it is not: no Qwen3-family checkpoint (151936 = 1187 blocks)
-runs at TP=2, and no Llama-3 one (128256 = 1002 blocks) at TP=4.
-
-**Unblocks:** TP for the Qwen3 family and Llama-3 at 4 GPUs, and the bench `tp` tier's Qwen3
-entries (dense eager and graphs, and the only mixed-width-in-a-shard checkpoint), which stand
-`known_broken` on this.
-
-**Candidate:** pad the vocabulary to a multiple of `128 x tp` (vLLM already pads it, to 64), and
-have the plugin fill the rows past the checkpoint's end with zero-valued blocks; those logits are
-discarded by vLLM's existing padding mask. The alternative, an uneven split at block boundaries,
-fights vLLM's equal-shard vocab layout. Evidence: [docs/tensor-parallel.md](docs/tensor-parallel.md),
-*Vocab-parallel `lm_head`* (the rule, and MiniCPM5 as the aligned case).
-When it lands, change the rule in `format.check_vocab_split` (both `lm_head.py` and `exl3-tp-preflight`
-judge by it) and update `tests/test_tools.py`'s vocab case, which pins today's refusal.
-
 ## `tp-uneven-blocks` — Balance an uneven expert split (the split itself is done)
 
 **Done (2026-11-17):** an MLP intermediate whose equal shards would cut a 128-wide block is dealt by whole blocks,

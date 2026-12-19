@@ -23,6 +23,7 @@ def apply() -> None:
     from vllm.model_executor.layers.vocab_parallel_embedding import VocabParallelEmbedding
 
     _embedding_quant_config_default(VocabParallelEmbedding)
+    _exl3_vocab_padding(VocabParallelEmbedding)
     from vllm.config import ModelConfig
 
     _qwen4_tokenizer_mode(ModelConfig)
@@ -427,6 +428,52 @@ def _embedding_quant_config_default(VocabParallelEmbedding) -> None:
         return original(*bound.args, **bound.kwargs)
 
     __init__._exl3_patched = True
+    VocabParallelEmbedding.__init__ = __init__
+
+
+def _exl3_vocab_padding(VocabParallelEmbedding) -> None:
+    """Under an EXL3 config at TP>1, pad every vocabulary so each rank's equal share is whole Hadamard blocks.
+
+    vLLM pads a vocabulary to 64 and splits the result into equal shards, so a quantized head whose padded width does
+    not split into 128-wide blocks per rank was refused at load (MuseGlimmer's 202048 rows are 1578.5 blocks, at any
+    degree; Qwen3.5's 248320 at TP=8). Padding to `format.vocab_padding` instead keeps the shards on block boundaries;
+    the last rank's slice then runs past the stored head, and `EXL3LMHeadMethod` fills that with zero blocks. Every
+    vocabulary built under the config gets the same padding, quantized or not, so a tied embedding and the head it is
+    served from always agree on the split. `EXL3LMHeadMethod.create_weights` still checks the shard, so a model whose
+    head escapes this (its own `parallel_group`, say) refuses as before rather than cutting a block.
+    """
+    original = VocabParallelEmbedding.__init__
+    if getattr(original, "_exl3_vocab_padded", False):
+        return
+    sig = inspect.signature(original)
+
+    @functools.wraps(original)
+    def __init__(self, *args, **kwargs):
+        bound = sig.bind(self, *args, **kwargs)
+        bound.apply_defaults()
+        args = bound.arguments
+        quant_config = args.get("quant_config")
+        if not _is_exl3(quant_config):
+            from vllm.config import get_current_vllm_config
+
+            try:
+                quant_config = get_current_vllm_config().quant_config
+            except Exception:
+                quant_config = None
+        if _is_exl3(quant_config) and not args.get("disable_tp"):
+            group = args.get("parallel_group")
+            if group is not None:
+                tp_size = group.world_size
+            else:
+                from vllm.distributed import get_tensor_model_parallel_world_size
+
+                tp_size = get_tensor_model_parallel_world_size()
+            from . import format
+
+            args["padding_size"] = format.vocab_padding(args["padding_size"], tp_size)
+        return original(*bound.args, **bound.kwargs)
+
+    __init__._exl3_vocab_padded = True
     VocabParallelEmbedding.__init__ = __init__
 
 

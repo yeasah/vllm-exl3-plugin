@@ -156,6 +156,56 @@ class TestShardedMathMatches(unittest.TestCase):
 
 
 @requires_gpu
+class TestPaddedVocabShard(unittest.TestCase):
+    """A head shard that runs past the stored rows (docs/tensor-parallel.md).
+
+    The plugin pads the vocabulary so every rank's share is whole Hadamard
+    blocks, which can carry the last rank past what the checkpoint stores; the
+    loader zero-fills the missing blocks. Proven on the real kernel with the
+    2048-wide q_proj standing in for a head: at TP=3 the vocabulary pads to
+    2304, and the last rank's 768 hold 512 stored and 256 filled.
+    """
+
+    def test_last_rank_matches_and_filled_rows_are_zero(self):
+        from tests.remote_tensors import fetch_module_tensors
+        from vllm_exl3_plugin import ops, tp
+        from vllm_exl3_plugin.quantization.lm_head import _lm_head_weight_loader
+        from vllm_exl3_plugin.quantization.linear import EXL3Parameter
+
+        try:
+            t = fetch_module_tensors(REPO, REVISION, SQUARE)
+        except OSError as e:
+            self.skipTest(f"could not fetch {REPO}@{REVISION}: {e}")
+        in_f, out_f = format.dims_from_trellis_shape(t["trellis"].shape)
+        mcg, mul1 = "mcg" in t, "mul1" in t
+        tp_size = 3
+        width = format.vllm_vocab_width(out_f, tp_size)
+        per_rank = width // tp_size
+        self.assertEqual((width, per_rank), (2304, 768))
+
+        def load(name, rank):
+            param = torch.Tensor._make_subclass(EXL3Parameter, torch.empty(0))   # a tensor subclass: no vLLM init
+            stored = []
+            param.store = lambda w, shard_id=0: stored.append(w)
+            param.tp_size, param.tp_rank, param.column_shard_size = tp_size, rank, per_rank
+            param.role = tp.role_of(name)
+            _lm_head_weight_loader(param, t[name])
+            return stored[0]
+
+        torch.manual_seed(0)
+        x = torch.randn((8, in_f), dtype=torch.half, device="cuda:0") * 0.1
+        whole = ops.exl3_mm(x, t["trellis"], t["suh"], t["svh"], mcg, mul1)
+        rank = tp_size - 1
+        trellis, suh, svh = (load(n, rank) for n in ("trellis", "suh", "svh"))
+        self.assertEqual(format.dims_from_trellis_shape(trellis.shape)[1], per_rank)
+        self.assertEqual(svh.numel(), per_rank)
+        got = ops.exl3_mm(x, trellis, suh, svh, mcg, mul1)
+        stored = out_f - rank * per_rank
+        torch.testing.assert_close(got[:, :stored], whole[:, rank * per_rank:], rtol=2e-2, atol=5e-3)
+        self.assertTrue(torch.all(got[:, stored:] == 0), "the filled blocks must produce exact zeros")
+
+
+@requires_gpu
 class TestHadamardRuleIsReal(unittest.TestCase):
     """The 128 rule is a correctness constraint, not a convention.
 

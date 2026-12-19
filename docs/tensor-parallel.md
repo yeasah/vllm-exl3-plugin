@@ -479,6 +479,42 @@ At TP=1 these collapse to the previous behaviour, which is why the existing
 TP=1 test still passes unchanged. `MiniCPM5-1B` (vocab 130560, so 65280 per rank
 -- a clean 510 Hadamard blocks) is token-identical at TP=2.
 
+**A vocabulary that does not split into whole blocks** (2026-12-19). vLLM
+splits a padded vocabulary into equal shards it indexes itself, so a rank's
+share has to be whole 128-wide blocks, and the plugin used to refuse whenever it
+was not: every Qwen3 checkpoint at TP=2 (151936 = 1187 blocks), Qwen3.5/3.8 at
+TP=8 (248320 = 1940), and MuseGlimmer at any degree (202048 = 1578.5). Under an
+EXL3 config the plugin now raises vLLM's vocabulary padding from 64 to
+`lcm(64, 128 x tp)` (`format.vocab_padding`, applied by
+`stock_compat._exl3_vocab_padding` to every `VocabParallelEmbedding`, so a tied
+embedding and its head always agree). That can carry the last rank's slice past
+the stored head (Muse at TP=2: 202240 padded, 202112 stored, 128 short); the
+head's loader zero-fills the missing trellis tiles and `svh`. `svh` is the last
+factor in `y = H(H(x*suh) @ W) * svh`, so those outputs are exactly zero
+whatever the trellis decodes to (`tests/test_tp.py`, `TestPaddedVocabShard`,
+fails with a nonzero fill), and they lie past the real vocabulary, which
+`apply()` already trims to. Cost: under 128 x tp extra rows. The rejected
+alternative, an uneven split at block boundaries, would fight vLLM's equal-shard
+indexing in the embedding, the logits gather and the vocab-parallel argmax.
+`check_vocab_split` stays in `EXL3LMHeadMethod.create_weights` as the guard for
+a head that escapes the padding.
+
+Checked on yeasah/Muse-Glimmer-30B-exl3 3.00bpw-H5 at TP=2, teacher-forced on
+the bench prompts against TP=1: KL mean 0.8-1.1e-3 (max 0.019), 1-3 argmax
+flips in 168 positions, eager and CUDA graphs alike -- the same as TP=1 eager
+against TP=1 graphs (KL mean 0.7-1.1e-3, max 0.012). Rank 1, whose slice holds
+the filled blocks, supplies 16 of those top-1 tokens and 26 of 256 greedy ones,
+so the comparison does reach the padded shard. Greedy continuations diverge
+where the floor's do (at token 77 of one prompt in both), or not at all.
+
+Also checked: the bench `tp` tier's three Qwen3-0.6B entries (eager, graphs, mixed
+widths), previously `known_broken` on the refusal, against their TP=1
+baselines: KL mean 1.0-1.7e-3, max 0.016, 0-3 argmax flips in 61, greedy the
+same -- the eager-vs-graphs floor. Every other `tp` entry, where the new
+padding equals the old width, was bit-identical to its baseline (LFM3 blockq
+graphs aside: its known run-to-run flip, and an environment drift since the
+bless).
+
 ## Finishing this
 
 TP=2, TP=4, TP=8 (both execution modes), the autotune-cache question (now

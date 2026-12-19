@@ -514,11 +514,6 @@ ENTRIES: list[Entry] = [
     # here: NCCL only. That path, and TP=4/8, need a cloud box of their own.
     Entry(
         label="qwen3-0.6B 3.0bpw tp2 eager",
-        known_broken="Qwen3's vocabulary (151936 = 1187 Hadamard blocks of 128) "
-        "cannot split evenly into whole blocks across 2 ranks, so the plugin "
-        "refuses the vocab-parallel quantized head at load (EXL3FormatError, "
-        "lm_head vocab: 75968 channels per rank). A refusal, not wrong output. "
-        "Every Qwen3-family checkpoint shares it. See TODO `tp-vocab-alignment`",
         model="turboderp/Qwen3-0.6B-exl3",
         revision="3.0bpw",
         tier="tp",
@@ -530,11 +525,6 @@ ENTRIES: list[Entry] = [
     ),
     Entry(
         label="qwen3-0.6B 3.0bpw tp2 graphs",
-        known_broken="Qwen3's vocabulary (151936 = 1187 Hadamard blocks of 128) "
-        "cannot split evenly into whole blocks across 2 ranks, so the plugin "
-        "refuses the vocab-parallel quantized head at load (EXL3FormatError, "
-        "lm_head vocab: 75968 channels per rank). A refusal, not wrong output. "
-        "Every Qwen3-family checkpoint shares it. See TODO `tp-vocab-alignment`",
         model="turboderp/Qwen3-0.6B-exl3",
         revision="3.0bpw",
         tier="tp",
@@ -546,11 +536,6 @@ ENTRIES: list[Entry] = [
     ),
     Entry(
         label="qwen3-0.6B 3.5bpw mixed tp2",
-        known_broken="Qwen3's vocabulary (151936 = 1187 Hadamard blocks of 128) "
-        "cannot split evenly into whole blocks across 2 ranks, so the plugin "
-        "refuses the vocab-parallel quantized head at load (EXL3FormatError, "
-        "lm_head vocab: 75968 channels per rank). A refusal, not wrong output. "
-        "Every Qwen3-family checkpoint shares it. See TODO `tp-vocab-alignment`",
         model="turboderp/Qwen3-0.6B-exl3",
         revision="3.5bpw",
         tier="tp",

@@ -125,6 +125,15 @@ class TestTPAlignment(unittest.TestCase):
         self.assertTrue(format.is_had_aligned(256))
         self.assertFalse(format.is_had_aligned(64))
 
+    def test_vocab_pads_to_whole_blocks_per_rank(self):
+        # MuseGlimmer: 202048 is 1578.5 blocks, which vLLM's own padding (to 64) leaves split mid-block at any degree
+        self.assertEqual(format.vllm_vocab_width(202048), 202048)
+        with self.assertRaises(format.EXL3FormatError):
+            format.check_vocab_split(format.vllm_vocab_width(202048), 2)
+        for tp, width in ((2, 202240), (3, 202368), (4, 202240), (8, 202752)):
+            self.assertEqual(format.vllm_vocab_width(202048, tp), width)
+            format.check_vocab_split(width, tp)
+
 
 class TestTensorNames(unittest.TestCase):
     def test_module_key_extraction(self):

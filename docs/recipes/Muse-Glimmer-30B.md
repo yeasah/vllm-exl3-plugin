@@ -4,8 +4,6 @@ Meta's 30B dense model. Extremely efficient KV, but ironically only trained for 
 
 The KV cache requires 14.8KiB/token unquantized, and at the maximum model length (128K) this will require 1.85GiB unquantized, 0.93GiB for a `kv_cache_dtype` of `fp8`, or 0.54GiB for `turboquant_4bit_nc` or `nvfp4`
 
-NOTE: Currently multi-GPU use (tensor-parallel-size > 1) is not possible on this model.
-
 Available EXL3 quants include [yeasah/Muse-Glimmer-30B-exl3](https://hf.co/yeasah/Muse-Glimmer-30B-exl3) and [turboderp/Muse-Glimmer-30B-exl3](https://hf.co/turboderp/Muse-Glimmer-30B-exl3)
 
 Note that turboderp uses a quantized vision tower, which saves RAM, but may have a vision quality impact.

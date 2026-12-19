@@ -161,11 +161,13 @@ class PreflightTest(unittest.TestCase):
         sparse = {"hidden_activation": "gelu_pytorch_tanh", "activation_sparsity_pattern": [0.95, 0.0]}
         self.assertEqual(self.verdict("model.layers.0.mlp.gate_proj", width, 2, sparse, row=False)[0], "no")
 
-    def test_vocab_is_judged_at_vllms_padded_width(self):
-        self.assertEqual(self.verdict("lm_head", 151936, 2, row=False)[0], "no")      # Qwen3: 1187 blocks
-        # stored 131072 halves into whole blocks, but vLLM pads 131000 only to 131008, which does not
-        self.assertEqual(self.verdict("lm_head", 131072, 2, row=False)[0], "ok")
-        self.assertEqual(self.verdict("lm_head", 131072, 2, {"vocab_size": 131000}, row=False)[0], "no")
+    def test_vocab_is_judged_at_the_plugins_padded_width(self):
+        # the plugin pads a vocabulary to whole blocks per rank (docs/tensor-parallel.md), so a head always splits:
+        # Qwen3's 1187 blocks, MuseGlimmer's 1578.5 (stored 1579) at any degree, Qwen3.5 at TP=8
+        self.assertEqual(self.verdict("lm_head", 151936, 2, row=False)[0], "ok")
+        for tp in (2, 4, 8):
+            self.assertEqual(self.verdict("lm_head", 202112, tp, {"vocab_size": 202048}, row=False)[0], "ok")
+        self.assertEqual(self.verdict("lm_head", 248320, 8, row=False)[0], "ok")
 
     def test_kv_heads_replicate_past_their_count(self):
         # MiniCPM5: 2 KV heads of 128; at TP=4 each rank holds one whole head

@@ -295,9 +295,20 @@ def split_kind(dim_size: int, tp_size: int, what: str = "dimension", uneven: boo
 VLLM_VOCAB_PAD = 64
 
 
-def vllm_vocab_width(vocab_size: int) -> int:
+def vocab_padding(padding_size: int, tp_size: int) -> int:
+    """The vocabulary padding an EXL3 model is built with: `padding_size`, raised so every rank's equal share is whole
+    Hadamard blocks. vLLM splits a vocabulary into equal shards of its padded width and indexes them itself, so padding
+    is the one way to keep a quantized head's shard on block boundaries (`stock_compat._exl3_vocab_padding`); the rows
+    it adds past the checkpoint's are zero-filled and never reach the logits."""
+    if tp_size <= 1:
+        return padding_size
+    return math.lcm(padding_size, HAD_BLOCK * tp_size)
+
+
+def vllm_vocab_width(vocab_size: int, tp_size: int = 1) -> int:
     """The vocabulary width vLLM splits across ranks: the checkpoint's vocabulary, padded."""
-    return (vocab_size + VLLM_VOCAB_PAD - 1) // VLLM_VOCAB_PAD * VLLM_VOCAB_PAD
+    pad = vocab_padding(VLLM_VOCAB_PAD, tp_size)
+    return (vocab_size + pad - 1) // pad * pad
 
 
 def check_vocab_split(padded_vocab: int, tp_size: int) -> None:
