@@ -58,7 +58,7 @@ RUN pip install --no-cache-dir \
 RUN git -C vllm-exl3-plugin/deps/vllm fetch -q --no-tags \
         https://github.com/vllm-project/vllm.git tag $VLLM_BASE_TAG \
     && VLLM_USE_PRECOMPILED=1 VLLM_PRECOMPILED_WHEEL_LOCATION=$VLLM_WHEEL \
-    pip install --no-cache-dir ./vllm-exl3-plugin/deps/vllm[audio] \
+    pip install --no-cache-dir -e ./vllm-exl3-plugin/deps/vllm[audio] \
     && python -c 'import vllm; print(vllm.__version__); assert not vllm.__version__.startswith("0.1.dev")'
 
 # install exllamav3, its CUDA extension compiled here for TORCH_CUDA_ARCH_LIST. Without --no-build-isolation its
@@ -66,11 +66,11 @@ RUN git -C vllm-exl3-plugin/deps/vllm fetch -q --no-tags \
 # first use -- minutes of silence, and a hang forever (torch's FileBaton) if a container was stopped mid-build and
 # left the lock on the cache volume
 RUN EXLLAMA_NOCOMPILE=1 pip install --no-cache-dir 'setuptools>=77' wheel ninja \
-    && pip install --no-cache-dir --no-build-isolation ./vllm-exl3-plugin/deps/exllamav3 \
+    && pip install --no-cache-dir --no-build-isolation -e ./vllm-exl3-plugin/deps/exllamav3 \
     && python -c 'import importlib.util as u; assert u.find_spec("exllamav3_ext"), "exllamav3 extension not prebuilt"'
 
 # install plugin
-RUN pip install --no-cache-dir ./vllm-exl3-plugin
+RUN pip install --no-cache-dir -e ./vllm-exl3-plugin
 
 # optional, only needed for transformers
 #RUN pip install --no-cache-dir causal-conv1d
@@ -157,6 +157,7 @@ ENV TRITON_CACHE_DIR=/root/.cache/triton \
 
 # copy the venv from the build step
 COPY --from=build /root/.venv /root/.venv
+COPY --from=build /root/vllm-exl3-plugin /root/vllm-exl3-plugin
 # the entrypoint: clears stale build locks on the cache volume, then `vllm serve` (entrypoint.sh)
 COPY --from=build /root/vllm-exl3-plugin/docker/serve/entrypoint.sh /usr/local/bin/vllm-exl3-entrypoint
 # what this image was built from; the entrypoint prints manifest.txt at startup
