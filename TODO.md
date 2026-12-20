@@ -224,11 +224,19 @@ predicted post-slot residency, since the windows and their captured tables exist
 
 ## `tied-quantized-head` — A tied EXL3 head/embedding under vLLM's `tie_weights`
 
-**Outcome:** checkpoints whose model ties `lm_head` to the embedding load. LFM2.5-8B-A1B (our pipeline's 4.00 probe
+**Outcome:** EXL3 quants of tied models load under every vLLM model class. LFM2.5-8B-A1B (our pipeline's 4.00 probe
 quants) fails in `Lfm2MoeForCausalLM.__init__`: `tie_weights` wants `embed_tokens.weight`, which a quantized embedding
-does not have. qbench scores with exllamav3, so the probe never met it. Which tensor the `-eb` pipeline emits for a
-tied model is unchecked; one direction is to untie in the pipeline and emit both flavours, each format serving its
-own purpose, which means measuring each tensor in the other's role first.
+does not have. qbench scores with exllamav3, so the probe never met it.
+
+**Not a tied-checkpoint problem** (easy to misread; it was, 2026-12-19): conversion already unties. The quant writes
+`tie_word_embeddings: false` and ships two tables cut from the one source tensor, `lm_head` (head trellis) and
+`model.embed_tokens` (`-eb`). Classes that honour the flag serve that fine (Spark-X2.6-4B, a tied model, does). The
+failure is classes that call `lm_head.tie_weights(...)` unconditionally: of those, only `lfm2.py` (LFM2/2.5 dense) is
+plausibly of interest; also `lfm2_moe`, `zamba2`, `molmo`. A related case is the nested `text_config` flag that
+conversion leaves tied (see `tied-embeddings`).
+
+**Candidate:** one EXL3-scoped plugin patch making `ParallelLMHead.tie_weights` a no-op when the checkpoint says
+untied. Deferred until a model of interest uses one of those classes.
 
 ## `moe-tp` — Finish the job on MoE + TP
 
