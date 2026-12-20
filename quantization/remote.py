@@ -223,7 +223,10 @@ def run_command(job, cmd):
 
 def run_quant(job, cmd, cuda_ex_seg=1):
     cmd_name = cmd.split(' ')[0]
-    return monitor(job, f"cd {job['remotepath']} && EXL3_EXPANDABLE_SEGMENTS={cuda_ex_seg} ./quant.py -m {job['args'].model} {cmd}", cmd_name)
+    args = f"-m {job['args'].model}"
+    if job['args'].base_revision:
+        args += f" --base-revision {job['args'].base_revision}"
+    return monitor(job, f"cd {job['remotepath']} && EXL3_EXPANDABLE_SEGMENTS={cuda_ex_seg} ./quant.py {args} {cmd}", cmd_name)
 
 def setup_host(job):
     if job['args'].sync_local:    
@@ -262,6 +265,10 @@ def do_recall(job):
     args = ""
     if job['args'].allow_thin:
         args += " --allow-thin"
+    if job['args'].remote_code_attn:
+        args += f" --remote-code-attn {job['args'].remote_code_attn}"
+    if job['args'].trust_base_model:
+        args += f" --trust-remote-code {job['args'].model}"
     return run_quant(job, f"recall-slice -d {job['devlist']}{args}")
 
 def do_yaqa(job):
@@ -441,6 +448,7 @@ def main():
     parser.add_argument('--qbench-parallel', default=2, type=int, help='number of concurrent qbenches to run')
 
     parser.add_argument('-m', '--model', required=True)
+    parser.add_argument('--base-revision')
     parser.add_argument('--min-bits', type=float, default=3.0,
                         help='ladder low bitrate; below 3 only on evidence, such as the probe\'s low draw'),
     parser.add_argument('--max-bits', type=float, default=6, help='ladder high bitrate'),

@@ -4313,6 +4313,8 @@ def recall_args(p):
     p.add_argument('--allow-thin', action='store_true', help="write a slice under --min-questions anyway")
     p.add_argument('--logit_cache', default=None, help="as for qbench: share it, so scoring the slice reuses this pass")
     p.add_argument('--logit_cache_size', default=200, type=int, help='cap in GB')
+    p.add_argument('--trust-remote-code', action='append', metavar='REPO')
+    p.add_argument('--remote-code-attn', metavar='IMPL')
 
 def main():
     parser = argparse.ArgumentParser(description="EXL3 quantization pipeline. Usual order: baseline, eval-traces, cal-traces, "
