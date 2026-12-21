@@ -85,6 +85,10 @@ DEFAULT_TOLERANCE = {
     "dlogprob_max": 0.25,
     "kl_max": 5e-2,
     "argmax_disagreements": 0,
+    # A speculative entry's accepted tokens per draft, as a fraction of the baseline's. Greedy and deterministic, so
+    # it barely moves across benign numerics; a drafter that broke (built dense from EXL3 storage, wrong names, a
+    # stale placeholder) proposes noise and lands near zero.
+    "spec_accept_ratio": 0.5,
 }
 
 #: vLLM reports this once per load, from model_runner. Two decimal places in
@@ -422,6 +426,17 @@ def check_entry(entry: suite.Entry, fresh: dict, base: dict) -> list[str]:
         if fresh["weight_gib"] != base["weight_gib"]:
             failures.append(
                 f"weight bytes {base['weight_gib']} -> {fresh['weight_gib']} GiB")
+
+    if base.get("spec_decode"):
+        def per_draft(record):
+            sd = record.get("spec_decode") or {}
+            return sd.get("num_accepted_tokens", 0) / sd["num_drafts"] if sd.get("num_drafts") else 0.0
+        base_rate, fresh_rate = per_draft(base), per_draft(fresh)
+        print(f"     drafter: {fresh_rate:.2f} accepted per draft (baseline {base_rate:.2f})")
+        if fresh_rate < tol["spec_accept_ratio"] * base_rate:
+            failures.append(
+                f"drafter acceptance {base_rate:.2f} -> {fresh_rate:.2f} tokens per draft (below "
+                f"{tol['spec_accept_ratio']:.0%} of baseline: the drafter is proposing noise, or not running)")
 
     for i, (pf, pb) in enumerate(zip(fresh["prompts"], base["prompts"])):
         m = core.compare_prompt(pb, pf)

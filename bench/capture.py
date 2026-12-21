@@ -81,8 +81,10 @@ def main() -> None:
         gpu_memory_utilization=entry.gpu_memory_utilization,
         language_model_only=entry.language_model_only,
         **({"kv_cache_dtype": entry.kv_cache_dtype} if entry.kv_cache_dtype else {}),
-        **({"speculative_config": entry.speculative_config}
+        # A drafter's counters, which `get_metrics` reports only with stats on
+        **({"speculative_config": entry.speculative_config, "disable_log_stats": False}
            if entry.speculative_config else {}),
+        **entry.engine_args,
     )
     # The attention backend each layer got, in the form run.py's BACKEND_RE reads: vLLM logged its choice at INFO up to
     # 0.34 and at DEBUG from 0.35, so the log alone no longer says.
@@ -90,6 +92,14 @@ def main() -> None:
         print(f"Using {name} attention backend (asked the workers)")
     tok = llm.get_tokenizer()
     prompts = core.capture_prompts(llm, tok, k=args.k, new_tokens=args.new_tokens)
+    # A drafter cannot change greedy output, so the tokens cannot tell a working one from one proposing garbage
+    # (an EXL3 drafter silently built dense, say): what it got accepted can
+    spec_decode = None
+    if entry.speculative_config:
+        spec_decode = {m.name.removeprefix("vllm:spec_decode_"): m.value for m in llm.get_metrics()
+                       if m.name in ("vllm:spec_decode_num_drafts", "vllm:spec_decode_num_draft_tokens",
+                                     "vllm:spec_decode_num_accepted_tokens")}
+        print(f"BENCH_SPEC_DECODE {spec_decode}")
 
     with open(args.out, "w") as f:
         json.dump(
@@ -124,6 +134,7 @@ def main() -> None:
                 "caches": core.cache_manifest(),
                 "hardware": _hardware_before,
                 "prompts": prompts,
+                "spec_decode": spec_decode,
             },
             f,
             indent=1,

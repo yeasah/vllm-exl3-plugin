@@ -70,6 +70,24 @@ the KV cache, on Ornith-1.5-9B tq4 with a 1.33 GiB trellis-embedding peak): surv
 it is mostly waste, size the transient in reserved rather than allocated terms so the margin can shrink. Out of
 scope: request-shaped allocations, which are admission control.
 
+## `spec-warmup-overrun` — An external drafter's warmup overruns the capped budget at an 8K batch
+
+**Outcome:** speculative decoding with an external drafter warms up within the budget it was sized for, at any
+batched-token budget.
+
+**Seen 2026-12-21:** `gemma-4-12B 3.0bpw mul1 tied DFlash exl3` (DBMe's EXL3 DFlash, 0.92 util, offline `LLM()`'s
+8192-token batch) loads correctly and sizes 5.4 GiB of KV. It then OOMs in `compile_or_warm_up_model`, right after
+FlashInfer's autotune, in the target's `exl3_mm` reconstruct path: a 60 MiB allocation against the 13.96 GiB cap.
+The sibling entries (same target, no drafter) warm up fine. So with a drafter, warmup reaches something the
+profiling run did not measure. It is not the batch size: at 2048, text-only, profiling leaves 7.11 GiB for KV
+but only 3.17 GiB of the device is free after warmup. That is ~4 GiB held beyond weights, KV and the 1.25 GiB
+transient keep, leaving 0.63 GiB of KV against the 0.72 GiB one request needs. Ornith-9B's bf16 DFlash at
+2048 is unaffected (5.18 GiB KV), so the suspects are the EXL3 drafter, gemma, or the pair.
+
+**Candidate:** compare the profiling peak with the warmup peak, with and without the drafter, at 2048 and 8192.
+The draft path chose FlashInfer, whose workspace `kv-budget-margin` (1) already lists as undeclared (0.385 GiB),
+so check that first.
+
 ## `bench-gaps` — What the bump gate still cannot see
 
 **Outcome:** a gate that covers the paths and the axis the appliance is bounded on. Merged from

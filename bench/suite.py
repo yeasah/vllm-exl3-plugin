@@ -94,8 +94,9 @@ class Entry:
     tp_reference: str | None = None
     #: Overrides for that sibling comparison, as `tolerance` is for the baseline.
     tp_tolerance: dict = field(default_factory=dict)
-    #: Further `LLM(...)` arguments. Only the margin entries use it: they reproduce a served configuration
-    #: (batched-token budget, concurrency) because that is what decides how far serving reaches past the peak.
+    #: Further `LLM(...)` arguments. The margin entries reproduce a served configuration (batched-token budget,
+    #: concurrency) because that is what decides how far serving reaches past the peak. Captured entries use it for
+    #: `vllm serve`'s 2048-token batch on a small card, where offline `LLM()` defaults to 8192.
     engine_args: dict = field(default_factory=dict)
     #: The hostile phases a margin entry drives, from bench/margin.py.
     margin_phases: tuple = ("long_prefill", "concurrent_sampling", "prompt_logprobs", "n4", "json", "prefix_hits")
@@ -378,6 +379,50 @@ ENTRIES: list[Entry] = [
         "Not an endorsement of the configuration at this bitrate: blockq beats "
         "spending the same bytes on body bits only above ~4.00bpw "
         "(docs/embeddings.md). 3.00bpw_mul1 is chosen to match its sibling.",
+    ),
+    Entry(
+        label="gemma-4-12B 3.0bpw mul1 tied DFlash exl3",
+        model="turboderp/gemma-4-12B-it-exl3",
+        revision="3.00bpw_mul1",
+        tier="full",
+        gpu_memory_utilization=0.92,
+        speculative_config={"model": "DBMe/gemma4-12B-it-DFlash-exl3", "revision": "4.0bpw_h6",
+                            "method": "dflash", "num_speculative_tokens": 15},
+        # As served (`vllm serve` on a 16 GiB card)
+        engine_args={"max_num_batched_tokens": 2048},
+        # A gemma image item is 2496 tokens, more than a 2048 batch holds, and the tower is beside the point here
+        language_model_only=True,
+        known_broken="loads correctly (21 EXL3 drafter linears, embedding and head shared from the target), then "
+        "warmup holds ~4 GiB that profiling never measured: 0.63 GiB of KV left at 2048 against 0.72 needed, an "
+        "OOM at 8192. TODO `spec-warmup-overrun`",
+        exercises="an EXL3-quantized external drafter. Same target as the two entries above (text "
+        "only), so the drafter is the variable. The drafter is a second checkpoint under its own "
+        "EXL3 config, whose names (`layers.0...`, `fc`) must be rewritten to the draft "
+        "model's (`model.layers.0...`, `model.fc`), fused modules included. Without that it "
+        "is built dense, which was an OOM on Muse-Glimmer-30B's assistant. It ships no "
+        "embedding or head and ties one to the other, so both are borrowed placeholders "
+        "replaced by the target's. See docs/format-and-loading.md, \"Ambient quant_config\".\n\n"
+        "A drafter cannot change greedy output, so the tokens alone cannot tell a working "
+        "drafter from one that proposes garbage. The capture records acceptance, and `check` "
+        "gates on it",
+    ),
+    Entry(
+        label="ornith-9B 4.0bpw DFlash",
+        model="yeasah/Ornith-1.5-9B-exl3",
+        revision="4.00bpw",
+        tier="full",
+        gpu_memory_utilization=0.92,
+        speculative_config={"model": "ornith-ai/Ornith-1.5-9B-DFlash", "method": "dflash",
+                            "num_speculative_tokens": 8},
+        engine_args={"max_num_batched_tokens": 2048},   # as served; see the gemma DFlash entry
+        exercises="an unquantized external drafter beside an EXL3 target, the case the "
+        "2026-12-21 spec sweep found broken on every Qwen-family DFlash. The drafter's "
+        "VllmConfig keeps the target's quant config, so its bare-built embedding took the "
+        "target's EXL3 method and failed on a tensor it never had. Also covers the borrowed "
+        "placeholders: the drafter ships neither embedding nor head, and vLLM's dense ones "
+        "cost a vocabulary-sized transient each (0.95 GiB here, 2.37 GiB on Qwen3.8-27B) "
+        "before being replaced by the target's. Acceptance is gated as for the gemma "
+        "DFlash entry",
     ),
     Entry(
         label="muse-glimmer-30B 2.0bpw via transformers backend",
