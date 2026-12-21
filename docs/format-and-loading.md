@@ -342,8 +342,9 @@ choice and the measured cost are in that doc.
 
 ## Ambient `quant_config`: what `vllm-embed-quant-config` costs
 
-*Found 2026-08-20 while testing speculative decoding. The work is open — TODO
-`quantized-embeddings` item 1.*
+*Found 2026-08-20 while testing speculative decoding. Fixed plugin-side 2026-12-21
+(see "Resolved" at the end of this section); the upstream offer is still open under
+`tied-embeddings`.*
 
 The patch exists because 86 of 131 vLLM model files never pass `quant_config` to
 their `VocabParallelEmbedding`, leaving the quantized-embedding path unreachable on
@@ -398,6 +399,55 @@ no way to. Making `_create_draft_vllm_config` carry the drafter's own `model_con
 and `quant_config` fixes the misdescription at its source, is a smaller and more
 defensible upstream change than an 86-file workaround, and makes the embedding patch
 safe as a side effect.
+
+**Resolved 2026-12-21, from a catalog-wide speculator sweep** (`untwisted spec-sweep`;
+logs in `~/spec-sweep-20261221-143421`). Ten external drafters failed, from three causes,
+and each now has an EXL3-scoped patch in `stock_compat.py`:
+
+- *Unquantized drafter, EXL3 target* (seven: Laguna-S DFlash, Qwen3.6/3.8 DFlash,
+  z-lab's gemma-4-26B DFlash, both gemma-4 `-assistant` MTP heads). This is exactly the
+  case above. The error names whatever the *target's* embedding is (`bq_q`, `et_table`,
+  a tied head's `trellis`). The drafter's table is only a placeholder that
+  `maybe_share_target_embed` replaces after loading, but our method raises first.
+  `_drafter_own_quant_config` is the source-side fix suggested above: a drafter loaded
+  from a different checkpoint (repo or revision) runs under its own config. That config
+  comes from `get_draft_quant_config`, the helper the EAGLE and DFlash model files already
+  call for their own layers. It applies only when either side is EXL3. An MTP head read
+  from the target's checkpoint keeps the target's config.
+- *EXL3 drafter* (turboderp's Muse-Glimmer-30B-assistant, an OOM, and gemma-4-31B
+  DFlash, `fc.mcg`). The `fc.mul1` failure above is gone: DFlash now passes its draft
+  config to `fc`. The deeper problem is names. `map_draft_quant_config` rewrites a
+  drafter's config into runtime names (the model's renames, its root prefix, its layer
+  offset) only for ModelOpt. EXL3 decides per module from checkpoint names, so
+  `layers.0…` and `encoder.fc` never matched `model.layers.0…` and `model.fc`, and the
+  whole drafter was built dense. `_exl3_draft_quant_names` applies the same rewrite to
+  the EXL3 config. Fused modules needed one more step. vLLM gives
+  `packed_modules_mapping` only to the config that `initialize_model` passes, and a
+  draft model builds its own, so `qkv_proj` could not be expanded back to `q_proj`.
+  The patch derives the mapping from the stacking rules in the drafter's weight mapper.
+  The first sweep rerun still OOMed on Muse for exactly this reason (`fc` mapped,
+  `gate_up_proj` dense). These drafters also ship no embedding, so `EXL3Config` now
+  returns an unquantized placeholder when the tensor names are known and none is an
+  embedding. Otherwise on-load blockq would wait for a dense table that never arrives.
+- *Correct config, unaffordable placeholders* (found by the rerun: Qwen3.8 DFlash2 and
+  the Muse assistant). Most DFlash checkpoints ship neither an embedding nor a head.
+  vLLM builds both dense and replaces them with the target's after loading, a
+  vocabulary-sized transient: 2.37 GiB *each* for z-lab's Qwen3.8-27B DFlash2, which no
+  16 GiB fit has room for. Before the fix, the wrong EXL3 method had made those
+  placeholders cheap by accident. Now, while a drafter from its own checkpoint loads,
+  the tables its tensor names lack get `BorrowedTableMethod`. It allocates nothing and
+  refuses to compute, so a table that is never shared fails loudly. A head tied to a
+  real embedding (gemma-4's assistant) takes the ordinary method when the tie happens.
+  This is VRAM work, which the patch policy would put in the fork. It lives in the
+  plugin because fix 1 is what exposed it: without it, fix 1 would turn a load
+  error into an OOM on exactly the cards this plugin targets.
+- *Mistral-Small-4's HF-format speculators* (RedHatAI DFlash and DSpark). The draft
+  `ModelConfig` inherits the target's `config_format`, which `_mistral4_config_format`
+  set to `mistral`. Once that switch has fired, a draft config without a `params.json`
+  goes back to `auto`.
+
+Tests: `tests/test_drafter_quant.py`, plus two cases in `tests/test_stock_compat.py`.
+All of them fail with the fixes reverted.
 
 ## transformers 5.15: heterogeneous configs
 

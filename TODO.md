@@ -516,8 +516,11 @@ trellis (no extra bytes, a KLD tax: +0.0216 on gemma-4-12B), or with a second ta
 
 **Candidate:** measure the two-table arrangement against head-served on a tied model, now that `-eb` makes it
 the default; then the open idea of one tensor serving both roles (FP8 was the earlier candidate, untested).
-Also open: tied plus blockq at TP>1 is unproven, and the embedding quant-config patch
-(`vllm-embed-quant-config`) breaks speculative decoding as written, so it cannot be offered upstream yet.
+Also open: tied plus blockq at TP>1 is unproven. The embedding quant-config default no longer breaks external
+drafters: it is fixed plugin-side as of 2026-12-21 (see "Resolved" in
+[docs/format-and-loading.md](docs/format-and-loading.md)). An upstream offer would have to bring the source-side half
+with it: the draft `VllmConfig` carrying the drafter's own `quant_config`, plus `map_draft_quant_config` covering more
+than ModelOpt.
 Evidence: [docs/embeddings.md](docs/embeddings.md).
 
 ## `vision-serving` — Vision that works on a small card without per-model tuning
@@ -575,8 +578,8 @@ moves the old `eval_swe.json` aside: eval-traces reuses a trace that exists.
   Qwen3.6-35B-A3B job's 200 GB logit-cache cap had evicted the diagnostic slices' references during swe800 work.
 - Log a warning before the plugin's first exllamav3 import when `exllamav3_ext` is not prebuilt: the JIT build
   that follows is minutes of silence, and an indefinite one on a stale build lock (field notes, 2026-11-14).
-- The embedding quant-config fork patch (`vllm-embed-quant-config`) needs its drafter fix before it can be offered
-  upstream (`tied-embeddings`).
+- The embedding quant-config default (`vllm-embed-quant-config`) has its drafter fix in the plugin now; offering it
+  upstream means offering that fix with it (`tied-embeddings`).
 - `calibration-mix`: whether the conversational slice's 3% wild cost is dilution, with a share that takes nothing
   from ctx ([docs/calibration.md](docs/calibration.md)).
 

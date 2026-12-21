@@ -11,6 +11,7 @@ plugins once per process, but `register()` may be reached more than once.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import functools
 import inspect
 import sys
@@ -31,6 +32,12 @@ def apply() -> None:
     from vllm.model_executor.model_loader.default_loader import DefaultModelLoader
 
     _exl3_sidecar_safetensors(DefaultModelLoader)
+    from vllm.model_executor.model_loader.base_loader import BaseModelLoader
+
+    _drafter_own_quant_config(BaseModelLoader)
+    from vllm.model_executor.models import utils as model_utils
+
+    _exl3_draft_quant_names(model_utils)
     _exl3_unset_key_tensors(DefaultModelLoader)
     _fused_shard_loading(MergedColumnParallelLinear, QKVParallelLinear)
     _replicated_linear_loading(ReplicatedLinear)
@@ -195,6 +202,9 @@ def _qwen4_tokenizer_mode(ModelConfig) -> None:
     ModelConfig.__post_init__ = __post_init__
 
 
+_mistral4_switched = False
+
+
 def _mistral4_config_format(ModelConfig) -> None:
     """An EXL3 Mistral-Small-4 is read through its `params.json`, with its EXL3 quantization config carried over.
 
@@ -241,10 +251,139 @@ def _mistral4_config_format(ModelConfig) -> None:
                     self.hf_overrides = overrides
                 else:
                     self.hf_overrides = {**ours, **(user or {})}
+                global _mistral4_switched
+                _mistral4_switched = True
+        elif (_mistral4_switched and str(getattr(getattr(self, "runner", None), "value", getattr(self, "runner", None))) == "draft"
+                and str(getattr(self.config_format, "value", self.config_format)) == "mistral"):
+            # A speculator inherits the target's config_format, which the switch above made `mistral`; an HF-format
+            # one (RedHatAI's DFlash and DSpark heads) then fails on a params.json it does not have
+            from vllm.transformers_utils.repo_utils import file_or_path_exists
+
+            if not file_or_path_exists(self.model, "params.json", self.revision):
+                self.config_format = "auto"
         original(self, *args, **kwargs)
 
     __post_init__._exl3_mistral4_patched = True
     ModelConfig.__post_init__ = __post_init__
+
+
+def _drafter_own_quant_config(BaseModelLoader) -> None:
+    """A speculative drafter from its own checkpoint is built under its own quantization config, not the target's.
+
+    vLLM derives the drafter's `VllmConfig` from the target's and keeps its `quant_config`, so everything that reads
+    the config being built under -- `_embedding_quant_config_default`, `_exl3_vocab_padding`, a model taking
+    `quant_config` from `initialize_model` -- answers for the target. An unquantized drafter beside an EXL3 target
+    then gets the target's embedding method and fails on a tensor it never had (`no 'bq_q' tensor was loaded`).
+    Draft model files that know better call `get_draft_quant_config` for their own layers; this makes the ambient
+    config agree with them. Only when either side is EXL3, and never for a drafter read from the target's own
+    checkpoint (an MTP head), whose config is the target's by construction.
+    """
+    original = BaseModelLoader.load_model
+    if getattr(original, "_exl3_draft_quant_patched", False):
+        return
+
+    @functools.wraps(original)
+    def load_model(self, vllm_config, model_config, *args, **kwargs):
+        # The speculative config's, not `vllm_config.model_config`: the gemma-4 speculator replaces that with the
+        # drafter's own while keeping the target's quant config
+        target = getattr(getattr(vllm_config, "speculative_config", None), "target_model_config", None)
+        target = target or getattr(vllm_config, "model_config", None)
+        if (getattr(model_config, "runner_type", None) == "draft" and target is not None
+                and (model_config.model, model_config.revision) != (target.model, target.revision)):
+            from vllm.config import VllmConfig
+
+            draft_quant = VllmConfig.get_quantization_config(model_config, vllm_config.load_config)
+            if _is_exl3(vllm_config.quant_config) or _is_exl3(draft_quant):
+                import copy
+
+                # A shallow copy, assigned after construction: `replace` would rerun post-init, which derives the
+                # quant config from the target's model config again
+                vllm_config = copy.copy(vllm_config)
+                vllm_config.quant_config = draft_quant
+                token = _borrowed_tables.set(_absent_tables(model_config))
+                try:
+                    return original(self, vllm_config, model_config, *args, **kwargs)
+                finally:
+                    _borrowed_tables.reset(token)
+        return original(self, vllm_config, model_config, *args, **kwargs)
+
+    load_model._exl3_draft_quant_patched = True
+    BaseModelLoader.load_model = load_model
+
+
+# The vocabulary tables ("embed", "head") the drafter being built has no tensors for, so vLLM will hand it the target's
+_borrowed_tables: contextvars.ContextVar[frozenset[str]] = contextvars.ContextVar("exl3_borrowed_tables",
+                                                                                  default=frozenset())
+
+
+def _absent_tables(model_config) -> frozenset[str]:
+    """Which vocabulary tables a drafter's checkpoint lacks, from its tensor names; nothing when they cannot be read."""
+    from vllm.transformers_utils.repo_utils import get_hf_file_to_dict
+
+    from .quantization.config import EXL3Config
+
+    try:
+        index = get_hf_file_to_dict("model.safetensors.index.json", model_config.model, model_config.revision)
+    except Exception:
+        index = None
+    names = set((index or {}).get("weight_map") or ()) or EXL3Config._single_file_tensor_names(
+        model_config.model, model_config.revision)
+    if not names:
+        return frozenset()
+    absent = set()
+    if not any(".embed_tokens." in f".{n}" for n in names):
+        absent.add("embed")
+    if not any(".lm_head." in f".{n}" for n in names):
+        absent.add("head")
+    return frozenset(absent)
+
+
+def _exl3_draft_quant_names(model_utils) -> None:
+    """Translate an EXL3 drafter's checkpoint names into the module names its draft model builds.
+
+    `map_draft_quant_config` rewrites a drafter's quantization config into runtime names (the model's renames, its
+    root prefix, its layer offset) for ModelOpt only. EXL3 decides per module from checkpoint names, so a DFlash
+    checkpoint's `layers.0.self_attn.q_proj` and `fc` never match `model.layers.0...` and `model.fc`: every layer
+    reads as unquantized and is built dense (Muse-Glimmer-30B-assistant: an OOM; gemma-4-31B's DFlash: `fc.mcg`
+    has nowhere to load). Same rewrite as the ModelOpt branch, applied to the EXL3 config's module keys.
+    Draft model files import the function by name, so any already imported get the patched one too.
+    """
+    original = model_utils.map_draft_quant_config
+    if getattr(original, "_exl3_patched", False):
+        return
+
+    @functools.wraps(original)
+    def map_draft_quant_config(quant_config, weight_mapper, prefix, start_layer_id, num_hidden_layers):
+        if not _is_exl3(quant_config):
+            return original(quant_config, weight_mapper, prefix, start_layer_id, num_hidden_layers)
+        import re
+
+        quant_config.apply_vllm_mapper(weight_mapper.get_rename_mapper())
+        # Fused modules too: vLLM hands `packed_modules_mapping` only to the config `initialize_model` passes, and a
+        # draft model builds its own, so `qkv_proj` cannot unfuse to the checkpoint's `q_proj`. The mapper that loads
+        # the drafter's weights says how they stack.
+        if not quant_config.packed_modules_mapping:
+            packed: dict[str, list[str]] = {}
+            for part, (fused, _) in getattr(weight_mapper, "orig_to_new_stacked", {}).items():
+                packed.setdefault(fused.lstrip("."), []).append(part.lstrip("."))
+            quant_config.packed_modules_mapping = packed
+        root = rf"(?:{re.escape(prefix)}\.)?" if prefix else ""
+        # Higher layer ids first, so an offset of 1 cannot cascade from 0 -> 1 -> 2
+        runtime_names = {
+            re.compile(rf"^({root})layers\.{index}(?=\.|$)"): rf"\g<1>layers.{start_layer_id + index}"
+            for index in reversed(range(num_hidden_layers))
+            if start_layer_id
+        }
+        if prefix:
+            runtime_names[re.compile(rf"^(?!{re.escape(prefix)}(?:\.|$))")] = f"{prefix}."
+        if runtime_names:
+            quant_config.apply_vllm_mapper(model_utils.WeightsMapper(orig_to_new_regex=runtime_names))
+
+    map_draft_quant_config._exl3_patched = True
+    model_utils.map_draft_quant_config = map_draft_quant_config
+    for module in list(sys.modules.values()):
+        if getattr(module, "map_draft_quant_config", None) is original:
+            module.map_draft_quant_config = map_draft_quant_config
 
 
 def _is_exl3(quant_config) -> bool:
@@ -416,6 +555,15 @@ def _embedding_quant_config_default(VocabParallelEmbedding) -> None:
     @functools.wraps(original)
     def __init__(self, *args, **kwargs):
         bound = sig.bind(self, *args, **kwargs)
+        borrowed = _borrowed_tables.get()
+        if borrowed and bound.arguments.get("quant_method") is None:
+            from vllm.model_executor.layers.vocab_parallel_embedding import ParallelLMHead
+
+            if ("head" if isinstance(self, ParallelLMHead) else "embed") in borrowed:
+                from .quantization.embedding import BorrowedTableMethod
+
+                bound.arguments["quant_method"] = BorrowedTableMethod()
+                return original(*bound.args, **bound.kwargs)
         if bound.arguments.get("quant_config") is None and bound.arguments.get("quant_method") is None:
             from vllm.config import get_current_vllm_config
 

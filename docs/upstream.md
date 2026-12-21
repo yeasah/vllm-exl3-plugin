@@ -1187,6 +1187,14 @@ an MTP drafter shares the target's embedding, so the mismatch never arises. It w
 *external* drafter against a quantized target -- `turboderp/Qwen3.6-27B-DFlash-exl3` is
 the checkpoint, and it would make a good `full`-tier entry regardless.
 
+*Update 2026-12-21:* the demonstration exists now. A catalog-wide
+`untwisted spec-sweep` reproduced the breakage on seven unquantized drafters beside EXL3
+targets, and the plugin fixes it (see [format-and-loading.md](format-and-loading.md),
+"Resolved"). The fix splits cleanly into what upstream would need: the draft
+`VllmConfig` carrying the drafter's own `quant_config`, and `map_draft_quant_config`
+covering more than ModelOpt. The first one is independent of us. Any quantized target
+with an unquantized drafter hands the drafter's bare-built modules the wrong config.
+
 → [docs/upstream.md](upstream.md)
 
 ---

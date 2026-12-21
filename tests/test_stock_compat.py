@@ -432,3 +432,23 @@ def test_the_users_choices_and_overrides_stand(monkeypatch):
 ])
 def test_other_checkpoints_keep_vllms_detection(monkeypatch, config_json, params_json):
     assert _model_config_over(monkeypatch, config_json, params_json)().seen == ("auto", "auto", {})
+
+
+def test_an_hf_format_drafter_beside_a_switched_target_keeps_its_own_format(monkeypatch):
+    """The draft ModelConfig inherits the target's config_format; RedHatAI's DFlash and DSpark heads have no
+    params.json, so the `mistral` the switch gave the target must not reach them."""
+    monkeypatch.setattr(stock_compat, "_mistral4_switched", False)
+    ModelConfig = _model_config_over(monkeypatch, _MS4)
+    ModelConfig()   # the target, switched
+    from vllm.transformers_utils import repo_utils
+
+    monkeypatch.setattr(repo_utils, "get_hf_file_to_dict", lambda name, model, revision: {"architectures": ["DFlash"]})
+    monkeypatch.setattr(repo_utils, "file_or_path_exists", lambda model, name, revision: False)
+    assert ModelConfig(runner="draft", config_format="mistral").seen[0] == "auto"
+    assert ModelConfig(config_format="mistral").seen[0] == "mistral", "only a drafter"
+
+
+def test_a_drafter_keeps_mistral_format_unless_the_switch_fired(monkeypatch):
+    monkeypatch.setattr(stock_compat, "_mistral4_switched", False)
+    ModelConfig = _model_config_over(monkeypatch, {"architectures": ["DFlash"]}, params_json=False)
+    assert ModelConfig(runner="draft", config_format="mistral").seen[0] == "mistral"

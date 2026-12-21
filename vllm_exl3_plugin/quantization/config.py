@@ -113,6 +113,8 @@ class EXL3Config(QuantizationConfig):
         # The body's layer count, which some MTP drafters add to their checkpoint layer indices
         self._mtp_layer_offset = 0
         self._dense_embed_present: bool = False
+        # The tensor names are known and none is an embedding: a speculative drafter that borrows the target's
+        self._no_embedding: bool = False
         self._warned_dense_embed: bool = False
         # Modules the *checkpoint* quantizes, from the safetensors index. Takes
         # precedence over tensor_storage, which can omit some (see
@@ -392,14 +394,15 @@ class EXL3Config(QuantizationConfig):
                 return
             self.quantized_modules = quantized
             self._blockq_modules = blockq
+            self._no_embedding = not any(".embed_tokens." in f".{n}" for n in names)
             return
+        self._no_embedding = not any(".embed_tokens." in f".{n}" for n in weight_map)
         self._trellis_embed_modules = format.trellis_embedding_keys(weight_map)
         self.quantized_modules = format.quantized_module_keys(weight_map)
         self._blockq_modules = format.blockq_module_keys(weight_map)
 
-    def _single_file_tensor_names(
-        self, model_name: str, revision: str | None
-    ) -> set[str]:
+    @staticmethod
+    def _single_file_tensor_names(model_name: str, revision: str | None) -> set[str]:
         """Tensor names from a single-file checkpoint's safetensors header.
 
         Same question the index answers, asked of the only file there is. A
@@ -1043,6 +1046,11 @@ class EXL3Config(QuantizationConfig):
             # default with a name that renames `lm_head.*` onto nothing.
             self.embed_prefix = prefix or self.embed_prefix
 
+            if self._no_embedding and not self.embedding_is_quantized():
+                # Nothing to serve: a drafter (an EXL3 DFlash head) whose checkpoint has no embedding builds a
+                # placeholder that vLLM replaces with the target's after loading. On-load blockq would otherwise
+                # be chosen and fail on a dense table that never arrives.
+                return None
             if self.embedding_is_trellis():
                 from .embedding import EXL3TrellisEmbeddingMethod
 

@@ -54,6 +54,44 @@ from .lm_head import EXL3LMHeadMethod
 logger = init_logger(__name__)
 
 
+class BorrowedTableMethod(QuantizeMethodBase):
+    """A speculative drafter's embedding or head that its checkpoint does not contain, and that vLLM replaces with
+    the target's after loading (`maybe_share_target_embed`, `share_target_lm_head`).
+
+    vLLM builds it dense first and drops it, a vocabulary-sized transient -- 2.37 GiB each for z-lab's Qwen3.8-27B
+    DFlash2 -- that a small card's fit has no room for. This allocates nothing, and refuses to compute, so a table
+    that was never replaced fails loudly instead of serving zeros. A head tied to a real embedding is not borrowed:
+    tying hands it the ordinary method along with the embedding's weight.
+    """
+
+    def create_weights(self, layer, input_size_per_partition, output_partition_sizes, input_size, output_size,
+                       params_dtype, **extra_weight_attrs):
+        weight = Parameter(torch.empty(0, input_size_per_partition, dtype=params_dtype), requires_grad=False)
+        layer.register_parameter("weight", weight)
+
+    def process_weights_after_loading(self, layer) -> None:
+        pass
+
+    def _refuse(self, layer):
+        raise RuntimeError(
+            f"{getattr(layer, 'prefix', type(layer).__name__)}: this drafter's checkpoint has no such table, and the "
+            "target's was never shared into it")
+
+    def embedding(self, layer, input_):
+        self._refuse(layer)
+
+    def apply(self, layer, x, bias=None):
+        self._refuse(layer)
+
+    def tie_weights(self, layer, embed_tokens):
+        if isinstance(embed_tokens.quant_method, BorrowedTableMethod):
+            return layer   # both borrowed: the head is replaced by the target's as well
+        from vllm.model_executor.layers.vocab_parallel_embedding import UnquantizedEmbeddingMethod
+
+        layer.quant_method = UnquantizedEmbeddingMethod()
+        return layer.quant_method.tie_weights(layer, embed_tokens)
+
+
 class EXL3EmbeddingMethod(EXL3LMHeadMethod):
     """Token embedding served straight from EXL3 storage.
 
