@@ -93,6 +93,37 @@ def test_a_typo_matches_nothing():
     assert not cpu_offload._matches({"exprts"}, expert(3, 7))
 
 
+# Module paths as vLLM builds them (post-mapping), which is what both `place` and `UVAOffloader.targets` see
+_TOWERS = [
+    full("visual.blocks.0.mlp.linear_fc1", "trellis"),                 # Qwen VL
+    full("vision_tower.encoder.layers.3.self_attn.q_proj", "weight"),  # plain, through vLLM's own offloader
+    full("multi_modal_projector.linear_1", "weight"),                  # LLaVA lineage
+]
+_AUDIO = [full("audio_tower.layers.0.fc1", "trellis")]
+_DENSE = [full("language_model.model.layers.3.self_attn.o_proj", "trellis"),
+          full("language_model.model.layers.3.mlp.shared_expert.down_proj", "trellis")]
+
+
+def test_part_selectors_need_no_architecture_names():
+    for name in [expert(3, 7), expert(0, 255, "down")]:
+        assert cpu_offload._matches({"part:experts"}, name)
+    for name in _TOWERS:
+        assert cpu_offload._matches({"part:vision"}, name), name
+    for name in _AUDIO:
+        assert cpu_offload._matches({"part:audio"}, name)
+    for name in _DENSE + _TOWERS + _AUDIO:
+        assert not cpu_offload._matches({"part:experts"}, name), name
+    for name in _DENSE + _AUDIO + [expert(3, 7)]:
+        assert not cpu_offload._matches({"part:vision"}, name), name
+    assert all(cpu_offload._matches({"part:vision", "part:audio"}, n) for n in _TOWERS + _AUDIO)
+
+
+def test_a_part_typo_is_refused():
+    """Unlike a segment or a regex, the part vocabulary is closed, so a typo need not match nothing silently."""
+    with pytest.raises(ValueError, match="part:vision"):
+        cpu_offload._matches({"part:vison"}, expert(3, 7))
+
+
 # ------------------------------------------------------- the component policy
 
 def test_scale_vectors_are_never_offloadable():
@@ -1292,3 +1323,23 @@ def _mm(gb=4, kind="lru", text_only=False):
 ])
 def test_host_margin_counts_what_the_config_names(config, gib):
     assert cpu_offload._host_margin(config) == gib << 30
+
+
+def test_vllm_targets_speak_the_same_grammar():
+    """Plain tensors are vLLM's to place; its `targets` must honour `part:` and `re:` as `place` does, and plain
+    segments exactly as it always has."""
+    from vllm.model_executor.offloader.uva import UVAOffloader
+
+    from vllm_exl3_plugin import plugin
+
+    plugin._patch_offload_defaults()
+    off = UVAOffloader.__new__(UVAOffloader)
+    off.cpu_offload_params = {"part:vision"}
+    assert off.targets("vision_tower.encoder.layers.0.mlp.fc1.weight")
+    assert not off.targets("layers.0.input_layernorm.weight")
+    off.cpu_offload_params = {r"re:experts\.w13"}
+    assert off.targets("model.layers.0.mlp.experts.w13_weight")
+    off.cpu_offload_params = {"experts.w2_weight"}
+    assert off.targets("mlp.experts.w2_weight") and not off.targets("mlp.experts.w2_weight_scale")
+    off.cpu_offload_params = set()
+    assert off.targets("anything")

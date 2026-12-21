@@ -191,12 +191,13 @@ This plugin does support tensor parallelism across multiple GPUs, and generally 
 
 vLLM supports CPU offload of weights, and this plugin extends this mechanism to cover EXL3 quantized tensors as well. The vLLM mechanism to control this is the `cpu-offload-gb` parameter, which instructs vLLM to use up to that number of GiB of host RAM *per rank* (so on a 2 card system with `tensor-parallel 2`, the total RAM pinned and allocated will be double that number).
 
-Normally, if vision is configured on a model and offload is desired at all, the vision encoder should be the first thing to go: performance loss is almost zero there. Telling vLLM which parts to offload is configured with the `cpu-offload-params` option, which can be a list of names. For vision, include `visual` in the list.
+Normally, if vision is configured on a model and offload is desired at all, the vision encoder should be the first thing to go: performance loss is almost zero there. Telling vLLM which parts to offload is configured with the `cpu-offload-params` option, which can be a list of names. For vision, include `part:vision` in the list.
 
 The following additions have been made to offload in this plugin:
+ - Selectors can name a part of the model rather than a module: `part:vision`, `part:audio`, `part:experts` (and `part:head`, `part:other`). The plugin knows what each architecture calls these, so the same selector works on every model; an unknown part name is refused at startup.
  - Embeddings are automatically offloaded to host RAM by default
  - Engram tables are automatically streamed from disk via exllamav3's streaming mechanism.
- - MoE expert offload is handled very differently from vLLM's normal behavior. This is enabled by including `experts` in the `cpu-offload-params` list. See the next section for more details on how this works.
+ - MoE expert offload is handled very differently from vLLM's normal behavior. This is enabled by including `part:experts` in the `cpu-offload-params` list. See the next section for more details on how this works.
 
 
 ## MoE expert cache

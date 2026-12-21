@@ -118,6 +118,18 @@ def declare_moe_layer(prefix: str) -> None:
 _reset_stats()
 
 
+def selected_part(pattern: str) -> parts.Part | None:
+    """The part a ``part:`` selector names, None for any other selector. An unknown part raises: unlike a segment
+    or a regex, the vocabulary is closed, so a typo can be refused at startup instead of offloading nothing."""
+    if not pattern.startswith("part:"):
+        return None
+    try:
+        return parts.Part(pattern[5:])
+    except ValueError:
+        raise ValueError(f"--cpu-offload-params {pattern!r}: no such part; the parts are "
+                         + ", ".join(f"part:{p.value}" for p in parts.Part)) from None
+
+
 def _matches(params, full: str) -> bool:
     """Does this tensor's name satisfy the user's offload selectors?
 
@@ -126,7 +138,9 @@ def _matches(params, full: str) -> bool:
     pattern, which is the only way to express a *conjunction* -- vLLM's own
     matching is an OR over dot-delimited substrings, so "expert trellises only"
     cannot be said with it. Note that `.` is a regex wildcard: ``re:experts.1.``
-    matches more than it appears to.
+    matches more than it appears to. A ``part:`` prefix names a `parts.Part`
+    (``part:vision``, ``part:experts``), so a selector need not know what an
+    architecture calls its towers or experts.
 
     `full` is the reconstructed dotted name, wrapped in dots at both ends so a
     plain segment matches whole components only. Its tail is faithful to the
@@ -139,6 +153,9 @@ def _matches(params, full: str) -> bool:
     for pattern in params:
         if pattern.startswith("re:"):
             if re.search(pattern[3:], full):
+                return True
+        elif (part := selected_part(pattern)) is not None:
+            if parts.part_of(full.strip(".")) is part:
                 return True
         elif f".{pattern}." in full:
             return True
@@ -699,7 +716,7 @@ def _vram_for_experts(loader) -> int | None:
     mm = getattr(config.model_config, "multimodal_config", None)
     if mm is not None and not getattr(mm, "language_model_only", False):
         for tower in (parts.Part.VISION, parts.Part.AUDIO):
-            if not any(parts.part_of(f"{p}.") is tower for p in params):
+            if not any((selected_part(p) or parts.part_of(f"{p}.")) is tower for p in params):
                 other += census.get(tower, 0)
     total = torch.cuda.mem_get_info()[1]
     return max(_usable_vram() - other // tp - max(_VRAM_ALLOWANCE, total // 10) - _moe_activation_bytes(config), 0)
@@ -1627,8 +1644,8 @@ def report_once() -> None:
                 "cpu-offload: offload was requested but no EXL3 tensor matched "
                 "--cpu-offload-params. Nothing was offloaded and nothing will be "
                 "slower; check the selector against the checkpoint's tensor names "
-                "(see docs/cpu-offload.md). Patterns are dot-delimited segments, "
-                "or 're:<regex>'."
+                "(see docs/cpu-offload.md), or name a part instead ('part:experts', "
+                "'part:vision'). Patterns are dot-delimited segments, 're:<regex>' or 'part:<part>'."
             )
         else:
             logger.warning(

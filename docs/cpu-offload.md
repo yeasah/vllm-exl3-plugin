@@ -232,6 +232,20 @@ any bump.
 inexpressible in the stock mechanism. Patterns go through `re.search`, unanchored, so
 `.` is a wildcard: `re:experts.1.` matches more than it looks like it does.
 
+**`part:` names what a tensor is, not where it lives (2026-12-20).** `part:experts`, `part:vision`,
+`part:audio` select by `parts.part_of`, the classifier behind the checkpoint census, so placement and
+`_vram_for_experts`'s estimate agree on what a tower is and a selector carries no architecture's
+prefixes. Routed experts only: a shared expert is OTHER. The vocabulary is closed, so an unknown part
+raises at startup rather than matching nothing. The classifier reads names, so a tower whose module
+path none of its rules know (Whisper's `encoder.`, MiniCPM-V's `vpm.`) is OTHER until `parts.py`
+learns it, which fixes the census in the same edit. `part:drafter` matches but offloads nothing, since
+a drafter always loads resident (`drafting`); `part:embed` and `part:engram` are host-resident already.
+
+**vLLM's `targets` is patched to the same grammar.** Plain tensors (a dense tower, a norm) are placed
+by vLLM's `UVAOffloader` at construction, through `targets`, which knew only dotted segments, so a
+`re:` selector silently skipped every plain tensor while selecting the EXL3 ones beside it.
+`_patch_offload_defaults` points it at `_matches`; segment selectors behave exactly as before.
+
 ### Where the summary can live, and where it cannot
 
 There is no hook for "every layer has been offered to the offloader":

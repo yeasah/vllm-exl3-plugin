@@ -128,7 +128,7 @@ checkpoint, so `--quantization` is not needed. The main differences:
   cloud multi-GPU). Pass `--disable-custom-all-reduce`, or set `EXL3_EXPANDABLE_SEGMENTS=0`.
 - **Vision towers are dense; offload them.** Multimodal EXL3 checkpoints keep their vision
   tower unquantized. Offloading it costs almost nothing, since it runs once per image:
-  `--cpu-offload-gb N --cpu-offload-params visual`. `--language-model-only` drops it. An
+  `--cpu-offload-gb N --cpu-offload-params part:vision`. `--language-model-only` drops it. An
   image-heavy request on a small card may still need a pixel cap through
   `--mm-processor-kwargs`. Third-party checkpoints with a quantized tower load too, and at TP>1
   any EXL3 tower is replicated per rank (`--mm-encoder-tp-mode data`) rather than sharded. See
@@ -138,7 +138,8 @@ checkpoint, so `--quantization` is not needed. The main differences:
   in VRAM slots, sized automatically against what KV needs at `--max-model-len`, and prefill copies
   a layer's experts in bulk instead of crossing PCIe per token. Without `--cpu-offload-params`, the
   vision tower is offloaded first, then experts; dense EXL3 weights move only with an explicit
-  selector, and are then read over PCIe every token. Validated at TP=2, where the flag is per GPU, as vLLM documents it. See
+  selector, and are then read over PCIe every token. Selectors can name a part instead of a module
+  (`part:experts`, `part:vision`, `part:audio`), so they need no architecture's tensor names. Validated at TP=2, where the flag is per GPU, as vLLM documents it. See
   [docs/expert-cache.md](docs/expert-cache.md).
 - **MoE works,** through vLLM's `FusedMoE` with exllamav3's `exl3_mgemm`, CUDA graphs included.
   See [docs/moe.md](docs/moe.md).

@@ -345,6 +345,13 @@ def _patch_offload_defaults() -> None:
         return original(self, modules_generator, prefix)
 
     UVAOffloader.wrap_modules = wrap_modules
+
+    # One selector grammar for both kinds of tensor: vLLM's own `targets` decides the plain ones (a dense tower, a
+    # norm) and knows only dotted segments, which `_matches` treats identically; `re:` and `part:` selectors would
+    # otherwise silently skip every plain tensor while selecting the EXL3 ones beside it
+    from .cpu_offload import _matches
+
+    UVAOffloader.targets = lambda self, param_name: _matches(self.cpu_offload_params, f".{param_name}.")
     UVAOffloader._exl3_defaults_patched = True
 
 
