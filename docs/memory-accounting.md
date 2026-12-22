@@ -945,6 +945,33 @@ stream and serves on its own; 0.85 GiB on gemma-4-26B), and growing a buffer hel
 allocated, so a routing-driven growth of a few MiB needed ~770 MiB free at once. Not caught by the cap: non-torch
 growth after sizing (JIT loads, kernels that cudaMalloc late), which torch's cap cannot see.
 
+## Triton's split-softmax scratch, per builder (2026-12-21)
+
+Found as `spec-warmup-overrun`. gemma-4-12B with DBMe's EXL3 DFlash drafter (0.92 util, 2048 batch, text only)
+profiled 7.11 GiB of KV room, then had 0.63 GiB after warmup against the 0.72 GiB one request needs. With
+z-lab's bf16 DFlash it had none. The no-drafter arm lost nothing, and Ornith-9B with a DFlash drafter was
+fine, so the bisection pointed at gemma plus a drafter. Torch's warmup allocations peaked at 1.28 GiB and kept
+0.04. The trace over the whole startup (in-process, `VLLM_ENABLE_V1_MULTIPROCESSING=0`, recording from before
+`LLM()`) showed the rest: ten 0.50 GiB allocations at `triton_attn.py` `TritonAttentionMetadataBuilder.__init__`,
+made in `initialize_kv_cache`, after profiling.
+
+Each builder sized its own `softmax_segm_output`: rows × q-heads × segments × padded head_dim, fp32. Speculative
+decoding multiplies the rows by the verify length (capped at 8). On gemma-4-12B's one-KV-head global layers that
+gives 1024 rows, divided by 4 for the 64-segment layout, so 256 × 16 × 64 × 512 × 4 B = 512 MiB per builder,
+against 64 MiB without speculation. There is one builder per attention group, ten with the drafter's, so 5.0 GiB.
+Gemma is forced onto `TRITON_ATTN` by its mixed head dims, which is why FlashAttention models never showed it.
+Upstream main still sizes per builder.
+
+The fork commit 71cfb93dad gives every builder on a device views of one flat buffer sized to the largest: 5.0 →
+0.5 GiB here. Attention layers run in sequence on one stream and the scratch holds nothing across a call. Two
+hazards are covered. A buffer that grows after views of it reached a forward is kept alive, so a captured graph
+never points at freed memory. Micro-batching keeps a private buffer per builder. KV after warmup went 0.63 →
+4.17 GiB (EXL3 drafter) and 0 → 3.15 GiB (bf16). Without a drafter, outputs and top-5 logprobs are bit-identical
+before and after under CUDA graphs. With the drafter under graphs, greedy output matches the no-spec run.
+
+The shared 0.5 GiB is still allocated after profiling, so it is another undeclared backend workspace beside
+FlashInfer's (`kv-budget-margin` (1)).
+
 ## Open
 
 - **Whether FlashInfer's two workspaces are both necessary**, or whether the

@@ -63,30 +63,13 @@ measured overshoot went from 1.7 GiB to none ([docs/memory-accounting.md](docs/m
 a hard cap"). Recipes that set a fraction below 1.0 move with it.
 
 **Left:** (1) the general workspace hook for backends beyond TurboQuant, FlashInfer first (0.385 GiB it does not
-declare, and it is the default); (2) non-torch growth after sizing (JIT loading, late cudaMalloc), which torch's cap
+declare, and it is the default), then Triton's shared split-softmax scratch (0.5 GiB on gemma-4-12B with a drafter,
+allocated after profiling; [docs/memory-accounting.md](docs/memory-accounting.md)); (2) non-torch growth after sizing (JIT loading, late cudaMalloc), which torch's cap
 cannot see -- measure how much it is before deciding whether it needs a reserve of its own; (3) what the capped
 budget's margin costs (since 96e2610d3d it keeps `max(floor, 0.5 x peak)` like the device bound -- 0.67 GiB, 9% of
 the KV cache, on Ornith-1.5-9B tq4 with a 1.33 GiB trellis-embedding peak): survey it across served configs, and if
 it is mostly waste, size the transient in reserved rather than allocated terms so the margin can shrink. Out of
 scope: request-shaped allocations, which are admission control.
-
-## `spec-warmup-overrun` — An external drafter's warmup overruns the capped budget at an 8K batch
-
-**Outcome:** speculative decoding with an external drafter warms up within the budget it was sized for, at any
-batched-token budget.
-
-**Seen 2026-12-21:** `gemma-4-12B 3.0bpw mul1 tied DFlash exl3` (DBMe's EXL3 DFlash, 0.92 util, offline `LLM()`'s
-8192-token batch) loads correctly and sizes 5.4 GiB of KV. It then OOMs in `compile_or_warm_up_model`, right after
-FlashInfer's autotune, in the target's `exl3_mm` reconstruct path: a 60 MiB allocation against the 13.96 GiB cap.
-The sibling entries (same target, no drafter) warm up fine. So with a drafter, warmup reaches something the
-profiling run did not measure. It is not the batch size: at 2048, text-only, profiling leaves 7.11 GiB for KV
-but only 3.17 GiB of the device is free after warmup. That is ~4 GiB held beyond weights, KV and the 1.25 GiB
-transient keep, leaving 0.63 GiB of KV against the 0.72 GiB one request needs. Ornith-9B's bf16 DFlash at
-2048 is unaffected (5.18 GiB KV), so the suspects are the EXL3 drafter, gemma, or the pair.
-
-**Candidate:** compare the profiling peak with the warmup peak, with and without the drafter, at 2048 and 8192.
-The draft path chose FlashInfer, whose workspace `kv-budget-margin` (1) already lists as undeclared (0.385 GiB),
-so check that first.
 
 ## `bench-gaps` — What the bump gate still cannot see
 
@@ -605,6 +588,7 @@ moves the old `eval_swe.json` aside: eval-traces reuses a trace that exists.
 
 *One line each, newest first. Prune to ~10 when appending; the cut of 2026-11-05 exceeds that for one window, so stale references still land.*
 
+- `spec-warmup-overrun` — closed 2026-12-21: not warmup and not the drafter's weights. Each Triton attention metadata builder allocated a verify-sized split-softmax scratch after profiling (512 MiB each × 10 groups on gemma-4-12B with a DFlash drafter); the fork shares one per device (71cfb93dad); see [docs/memory-accounting.md](docs/memory-accounting.md) "Triton's split-softmax scratch, per builder".
 - `tq-embed-transient-oom` — closed 2026-12-17: the capped budget kept no margin for torch's fragmentation, so a 16K tq4 prefill overran it by 20 MiB once 319a20d773 removed the accidental slack; fixed by keeping the margin under the cap (96e2610d3d); see [docs/kv-formats.md](docs/kv-formats.md) "Three bugs".
 - `exl3-dev-bump` — closed 2026-11-25: the fork carries upstream dev (2d79ab55); bench exact but the known near-tie, plugin tests green, scaled_hessian pinned off and moved to `exl3-1.6.4-defaults`; see [docs/upstream.md](docs/upstream.md) "What the dev merge cost".
 

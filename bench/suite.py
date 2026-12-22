@@ -392,9 +392,6 @@ ENTRIES: list[Entry] = [
         engine_args={"max_num_batched_tokens": 2048},
         # A gemma image item is 2496 tokens, more than a 2048 batch holds, and the tower is beside the point here
         language_model_only=True,
-        known_broken="loads correctly (21 EXL3 drafter linears, embedding and head shared from the target), then "
-        "warmup holds ~4 GiB that profiling never measured: 0.63 GiB of KV left at 2048 against 0.72 needed, an "
-        "OOM at 8192. TODO `spec-warmup-overrun`",
         exercises="an EXL3-quantized external drafter. Same target as the two entries above (text "
         "only), so the drafter is the variable. The drafter is a second checkpoint under its own "
         "EXL3 config, whose names (`layers.0...`, `fc`) must be rewritten to the draft "
