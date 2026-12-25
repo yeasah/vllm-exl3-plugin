@@ -1420,6 +1420,22 @@ def _build_late(layers: list, available: int, worker) -> int:
     return kept
 
 
+def _grow_in_rounds(cache, n: int) -> int:
+    """Grow `n` more slots a layer, or as many as there are experts off the device; returns the bytes allocated.
+    Slots fill from host rows, and the rows refill from disk (`_backfill`), so a small host tier takes several
+    rounds: QFN 1.66bpw with 4 GiB of rows stopped at their 90 experts a layer with 1.2 GiB of VRAM unused."""
+    added = 0
+    while n > 0:
+        before = min(len(v) for v in cache.views)
+        got = cache.grow(n)
+        grown = min(len(v) for v in cache.views) - before
+        added += got
+        if not got or grown <= 0:
+            break
+        n -= grown
+    return added
+
+
 def grow_late(worker, extensible: bool) -> None:
     """Phase B of late slots: grow the slots into what the final KV cache leaves.
 
@@ -1493,18 +1509,7 @@ def grow_late(worker, extensible: bool) -> None:
         keep = int(total * (1 - util)) + _LATE["peak"]
         how = f"{util:g} utilization and the {_LATE['peak'] / (1 << 30):.2f} GiB profiled peak stay free"
     budget = max(free - keep, 0)
-    n = int(budget // max(_LATE["slot_bytes"] * _LATE["layers"], 1))
-    # slots fill from host rows, and the rows refill from disk (`_backfill`), so a small host tier takes several
-    # rounds: QFN 1.66bpw with 4 GiB of rows stopped at their 90 experts a layer with 1.2 GiB of VRAM unused
-    added = 0
-    while n > 0:
-        before = min(len(v) for v in cache.views)
-        got = cache.grow(n)
-        grown = min(len(v) for v in cache.views) - before
-        added += got
-        if not got or grown <= 0:
-            break
-        n -= grown
+    added = _grow_in_rounds(cache, int(budget // max(_LATE["slot_bytes"] * _LATE["layers"], 1)))
     E = cache.E
     in_vram = int(numpy.mean([len(v) for v in cache.views]))
     logger.info(
@@ -1602,6 +1607,18 @@ def build(layers: list, available: int, worker) -> int:
             slots, used / (1 << 20), (available - used + freed) / (1 << 30),
         )
         return used - freed - given_back
+    if cls is ExclusiveCache:
+        # The constructor gives a layer no more slots than its host rows hold experts; with the disk tier the rest
+        # come in rounds, the rows refilling from disk between them, as late slots grow. Without them a fixed count
+        # past the rows stopped at the rows: Qwen3.6-35B-A3B at TP=2 with 4.13 GiB of rows asked for 197 slots, got
+        # ~94 (37% of experts in VRAM against the 77% logged), and KV took the rest (2026-12-24)
+        residents = E - per_layer_max
+        used += _grow_in_rounds(cache, slots - (min(len(v) for v in cache.views) - residents))
+        got = min(len(v) for v in cache.views) - residents
+        if got < slots:
+            logger.warning("expert cache: %d slots per layer asked for, %d placed; the experts off the device ran "
+                           "out first", slots, got)
+        slots = got
     CACHE = cache
     _patch_runners()
     in_vram = (E - per_layer_max + slots) / E

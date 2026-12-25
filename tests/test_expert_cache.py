@@ -338,3 +338,25 @@ def test_late_slots_under_torchs_cap_keep_the_margin(monkeypatch):
     # prefill run out of torch's allowance
     assert _grow_late_slots(monkeypatch, requested=12 * gib, init_free=11 * gib,
                             torch_limit=8 * gib, torch_reserved=6 * gib) == 145
+
+
+def test_fixed_slots_past_the_host_rows_grow_through_the_disk_tier(monkeypatch, tmp_path):
+    """EXL3_EXPERT_SLOTS past what the host rows hold: the constructor stops at the rows' experts, and the rest come in
+    rounds, the rows refilling from disk between them. Without the rounds 11 slots asked for were 8 placed, the log
+    claiming 11, and KV took the difference."""
+    monkeypatch.setattr(expert_cache, "VERIFY", True)
+    monkeypatch.setenv("EXL3_EXPERT_SLOTS", "11")
+    monkeypatch.setattr(expert_cache, "_patch_runners", lambda: None)
+    monkeypatch.setattr(expert_cache, "CACHE", None)
+    monkeypatch.setitem(cpu_offload._STATS, "expert_bytes", 0)
+    monkeypatch.setattr(cpu_offload, "_SPARE_ROWS", 2)   # the default 16 is more than the fixture's 8 rows
+    layers = _disk_layers(monkeypatch, tmp_path)
+    worker = types.SimpleNamespace(vllm_config=types.SimpleNamespace(cache_config=types.SimpleNamespace()))
+    used = expert_cache.build(layers, 1 << 30, worker)
+    cache = expert_cache.CACHE
+    slot_bytes = 3 * 8 * 64 * 2
+    for l in range(len(layers)):
+        assert len(cache.views[l]) - (E - ROWS - len(DISK)) == 11
+        assert int((cache.row_of[l] == expert_cache.DISK).sum()) == 0, "rows refilled from disk feed the slots"
+    assert used == 11 * slot_bytes * len(layers)
+    cache._verify(range(len(layers)), full=True)
